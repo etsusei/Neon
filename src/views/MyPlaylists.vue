@@ -2,24 +2,24 @@
   <div class="my-playlists-container">
     <div class="header">
       <h1>我的歌单</h1>
-      <div class="source-switch" v-if="hasNetease && hasLocal">
+      <div class="source-switch neon-seg" v-if="hasNetease && hasLocal">
         <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">网易云</button>
         <button :class="{ active: source === 'local' }" @click="switchSource('local')">本地</button>
       </div>
       <div class="header-actions" v-if="source === 'local'">
         <template v-if="selectMode">
           <span class="select-hint">已选 {{ selectedIds.length }} 个</span>
-          <button class="cancel-btn" @click="cancelSelect">取消</button>
-          <button class="confirm-export-btn" @click="confirmExport" :disabled="selectedIds.length === 0">
+          <button class="neon-btn neon-btn--secondary" @click="cancelSelect">取消</button>
+          <button class="neon-btn neon-btn--primary" @click="confirmExport" :disabled="selectedIds.length === 0">
             <i class="fa fa-download"></i> 导出选中
           </button>
         </template>
         <template v-else>
-          <button class="export-btn" @click="enterSelectMode">
+          <button class="neon-btn neon-btn--secondary" @click="enterSelectMode">
             <i class="fa fa-download"></i> 导出
           </button>
           <div class="import-dropdown" :class="{ open: showImportMenu }">
-            <button class="import-btn" @click="showImportMenu = !showImportMenu">
+            <button class="neon-btn neon-btn--secondary" @click="showImportMenu = !showImportMenu">
               <i class="fa fa-upload"></i> 导入 <i class="fa fa-caret-down"></i>
             </button>
             <div class="dropdown-menu" v-if="showImportMenu" @click.stop>
@@ -52,10 +52,10 @@
     <div class="create-playlist" v-if="!selectMode">
       <input 
         v-model="newPlaylistName" 
-        placeholder="新建歌单..."
+        placeholder="新建歌单"
         @keyup.enter="createNewPlaylist"
       />
-      <button @click="createNewPlaylist" :disabled="!newPlaylistName.trim()">
+      <button class="neon-btn neon-btn--primary" @click="createNewPlaylist" :disabled="!newPlaylistName.trim()" aria-label="新建歌单">
         <i class="fa fa-plus"></i>
       </button>
     </div>
@@ -69,13 +69,12 @@
     </div>
 
     <div class="playlists-list" v-if="playlists.length > 0">
-      <liquid-card 
-        v-for="playlist in playlists" 
-        :key="playlist.id" 
+      <div
+        v-for="playlist in playlists"
+        :key="playlist.id"
         class="playlist-item"
         :class="{ 'selected': selectedIds.includes(playlist.id) }"
         @click="selectMode ? toggleSelect(playlist.id) : goToPlaylist(playlist.id)"
-        border-radius="12px"
       >
         <div class="playlist-content-wrapper">
           <!-- 选择模式下显示勾选框 -->
@@ -88,17 +87,16 @@
           </div>
           <div class="playlist-cover" :style="{ backgroundImage: `url(${thumb(playlist.cover || defaultCover, 300)})` }"></div>
           <div class="playlist-info">
-            <div class="playlist-name">
-              {{ playlist.name }}
-              <span class="subscribed-tag" v-if="source === 'netease' && !playlist.isOwn">收藏</span>
+            <div class="playlist-name">{{ playlist.name }}</div>
+            <div class="playlist-count">
+              {{ playlist.song_count }} 首<template v-if="source === 'netease' && !playlist.isOwn"> · 收藏</template>
             </div>
-            <div class="playlist-count">{{ playlist.song_count }} 首</div>
           </div>
           <div class="playlist-actions" @click.stop v-if="!selectMode">
             <i class="fa fa-trash" @click="confirmDelete(playlist)"></i>
           </div>
         </div>
-      </liquid-card>
+      </div>
     </div>
 
     <div class="empty-state" v-else>
@@ -116,14 +114,12 @@ import { ElMessage } from 'element-plus/es/components/message'
 import { ElMessageBox } from 'element-plus/es/components/message-box'
 import { thumb } from '../utils/imgThumb'
 import ImportFromNetEasePopup from '../components/ImportFromNetEasePopup.vue'
-import LiquidCard from '../components/LiquidCard.vue'
 
 export default {
   name: 'MyPlaylists',
   // Trigger rebuild for styles
   components: {
-    ImportFromNetEasePopup,
-    LiquidCard
+    ImportFromNetEasePopup
   },
   data() {
     return {
@@ -344,6 +340,7 @@ export default {
 
 <style lang="scss" scoped>
 .my-playlists-container {
+  width: 100%;
   padding: 20px;
   max-width: 800px;
   margin: 0 auto;
@@ -353,240 +350,190 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
-  
+  gap: 12px;
+  margin-bottom: 16px;
+
   h1 {
-    margin: 0;
-    font-size: 24px;
-  }
-}
-
-.source-switch {
-  display: flex;
-  background: rgba(102, 126, 234, 0.12);
-  border-radius: 10px;
-  padding: 3px;
-
-  button {
-    padding: 7px 18px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: #666;
-    font-size: 14px;
+    margin: 0 auto 0 0;
+    font-size: 20px;
+    line-height: 28px;
     font-weight: 500;
-    cursor: pointer;
-    transition: all 0.2s;
-
-    &.active {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-    }
+    color: var(--ink-1);
   }
 }
 
-.subscribed-tag {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(102, 126, 234, 0.15);
-  color: #667eea;
-  font-size: 11px;
-  font-weight: 500;
-  vertical-align: middle;
+/* 页面在 L1 面板里：歌单行、输入框、选中条都是 L2 平涂，不再套 LiquidCard */
+.source-switch {
+  flex: none;
 }
 
 .header-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
-  
+
   .select-hint {
-    font-size: 14px;
-    color: #666;
+    font-size: 13px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
   }
-  
-  button {
-    padding: 8px 16px;
-    border: none;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.2s;
-    
-    i { font-size: 12px; }
+
+  .neon-btn i {
+    font-size: 12px;
+    opacity: 0.8;
   }
-  
-  .export-btn {
-    background: #52c41a;
-    color: white;
-    &:hover { background: #73d13d; }
-  }
-  
+
   .import-dropdown {
     position: relative;
-    
-    .import-btn {
-      background: #1890ff;
-      color: white;
-      &:hover { background: #40a9ff; }
-    }
-    
+
+    /* 下拉菜单是 L3 浮层 */
     .dropdown-menu {
       position: absolute;
       top: 100%;
       right: 0;
       margin-top: 6px;
-      background: white;
-      border-radius: 10px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+      padding: 4px;
+      background: var(--glass-l3);
+      backdrop-filter: blur(24px) saturate(1.1);
+      -webkit-backdrop-filter: blur(24px) saturate(1.1);
+      border-radius: 12px;
+      box-shadow: var(--glass-l3-shadow), inset 0 1px 0 var(--glass-l3-shine), inset 0 0 0 1px var(--hair);
       overflow: hidden;
       z-index: 100;
       min-width: 160px;
     }
-    
+
     .dropdown-item {
-      padding: 12px 16px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
       display: flex;
       align-items: center;
       gap: 10px;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13px;
+      color: var(--ink-1);
       white-space: nowrap;
-      
+      transition: background-color 150ms var(--ease);
+
       &:hover {
-        background: #f5f5f5;
+        background: var(--glass-l2-hover);
       }
-      
+
       i {
         width: 16px;
-        color: #666;
+        color: var(--ink-3);
       }
-    }
-  }
-  
-  .cancel-btn {
-    background: #f5f5f5;
-    color: #666;
-    &:hover { background: #e8e8e8; }
-  }
-  
-  .confirm-export-btn {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    
-    &:not(:disabled):hover {
-      transform: scale(1.02);
     }
   }
 }
 
 .select-all-bar {
-  margin-bottom: 15px;
-  padding: 10px 12px;
-  background: rgba(102, 126, 234, 0.1);
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--glass-l2);
+  box-shadow: inset 0 1px 0 var(--glass-l2-hi);
   border-radius: 8px;
-  
+
   .checkbox-label {
     display: flex;
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 14px;
-    
+    font-size: 13px;
+    color: var(--ink-1);
+
     input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       cursor: pointer;
+      accent-color: var(--solid);
     }
   }
 }
 
 .create-playlist {
   display: flex;
-  gap: 10px;
-  margin-bottom: 20px;
-  
+  gap: 8px;
+  margin-bottom: 16px;
+
   input {
     flex: 1;
-    padding: 12px 16px;
-    border: 1px solid #ddd;
-    border-radius: 10px;
-    font-size: 15px;
-    
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink-1);
+    background: var(--glass-l2);
+    box-shadow: inset 0 0 0 1px var(--hair);
+    transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+
+    &::placeholder {
+      color: var(--ink-3);
+    }
+
     &:focus {
       outline: none;
-      border-color: #667eea;
+      background: var(--glass-l2-hover);
+      box-shadow: inset 0 0 0 1px var(--ink-2);
     }
   }
-  
-  button {
-    padding: 12px 20px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    border: none;
-    border-radius: 10px;
-    cursor: pointer;
-    
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+
+  .neon-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
   }
 }
 
 .playlists-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
+  margin: 0 -8px;
 }
 
 .playlist-item {
-  padding: 0;
-  background: transparent !important; /* Ensure no background interferes */
-  margin-bottom: 12px; /* Restore spacing that might have been lost */
+  border-radius: 12px;
   cursor: pointer;
-  transition: all 0.2s;
-  
+  transition: background-color 150ms var(--ease);
+
   &:hover {
-    transform: translateX(5px);
+    background: var(--glass-l2-hover);
   }
-  
+
   &.selected {
-    filter: brightness(0.95);
+    background: var(--glass-l2-strong);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi);
   }
 }
 
 .playlist-content-wrapper {
   display: flex;
   align-items: center;
+  gap: 12px;
   width: 100%;
-  height: 100%;
-  padding: 12px; /* Move padding here */
+  height: 64px;
+  padding: 0 8px;
 }
 
 .playlist-item .checkbox-wrapper {
-  margin-right: 12px;
-  
+  display: flex;
+
   input[type="checkbox"] {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     cursor: pointer;
+    accent-color: var(--solid);
   }
 }
 
 .playlist-cover {
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 8px;
   background-size: cover;
   background-position: center;
@@ -595,45 +542,69 @@ export default {
 
 .playlist-info {
   flex: 1;
-  margin-left: 15px;
+  min-width: 0;
+  text-align: left;
 }
 
 .playlist-name {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .playlist-count {
-  font-size: 13px;
-  color: #666;
-  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
+/* 删除只在 hover 时出现 */
 .playlist-actions {
+  opacity: 0;
+  transition: opacity 150ms var(--ease);
+
   i {
-    color: #999;
+    display: block;
+    color: var(--ink-3);
     cursor: pointer;
     padding: 8px;
-    transition: color 0.2s;
-    
+    border-radius: 8px;
+    transition: color 150ms var(--ease), background-color 150ms var(--ease);
+
     &:hover {
-      color: #f5222d;
+      color: var(--ink-1);
+      background: var(--glass-l2);
     }
+  }
+}
+
+.playlist-item:hover .playlist-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .playlist-actions {
+    opacity: 1;
   }
 }
 
 .empty-state {
   text-align: center;
-  padding: 60px 20px;
-  color: #999;
-  
+  padding: 64px 20px;
+  color: var(--ink-3);
+
   i {
-    font-size: 48px;
+    font-size: 40px;
     margin-bottom: 16px;
   }
-  
+
   p {
-    font-size: 16px;
+    font-size: 14px;
   }
 }
 
@@ -647,15 +618,18 @@ export default {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;
+    margin: 0;
   }
 
   .playlist-item {
-    margin-bottom: 0;
+    background: var(--glass-l2);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi);
   }
 
   .playlist-content-wrapper {
     flex-direction: column;
     align-items: flex-start;
+    gap: 0;
     padding: 12px;
     height: auto;
   }
@@ -666,7 +640,6 @@ export default {
     aspect-ratio: 1;
     margin-bottom: 10px;
     border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   }
 
   .playlist-info {
@@ -683,11 +656,7 @@ export default {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-  }
-
-  .playlist-count {
-    font-size: 12px;
-    color: #888;
+    white-space: normal;
   }
 
   .header {
@@ -697,11 +666,6 @@ export default {
 
   .header h1 {
     font-size: 20px;
-  }
-
-  .header-actions button {
-    padding: 6px 12px;
-    font-size: 12px;
   }
 
   /* 网格卡片上隐藏删除按钮，保持简洁（长按/桌面端管理） */

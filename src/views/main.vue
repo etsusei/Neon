@@ -1,7 +1,7 @@
 <template>
   <div class="home-warpper">
-    <h1>Trending List</h1>
-    <liquid-card class="list-card" border-radius="32px" :no-distortion="true">
+    <h1>热门歌单</h1>
+    <div class="list-card">
       <div class="trending-row" ref="trendingContainer" @scroll="handleTrendingScroll">
         <div class="cover-warpper" v-for="(track, $index) in displayedTrendList" :key="'trend-'+$index">
           <router-link :to="{name:'List',params:{listId:`${track.id}`}}">
@@ -21,9 +21,9 @@
           <span>没有更多了</span>
         </div>
       </div>
-    </liquid-card>
-    <h1>Ranking</h1>
-    <liquid-card class="list-card" border-radius="32px" :no-distortion="true">
+    </div>
+    <h1>排行榜</h1>
+    <div class="list-card">
       <div class="ranking-row" ref="rankingContainer" @scroll="handleRankingScroll">
         <div class="cover-warpper" v-for="(track, $index) in displayedRankList" :key="'rank-'+$index">
           <router-link :to="{name:'List',params:{listId:`${track.id}`}}">
@@ -43,21 +43,19 @@
           <span>没有更多了</span>
         </div>
       </div>
-    </liquid-card>
+    </div>
   </div>
 </template>
 
 <script>
 import {getTrendList,getRank} from "../api/neteaseApi"
 import SkeletonImage from "../components/SkeletonImage.vue"
-import LiquidCard from "../components/LiquidCard.vue"
 
 const PAGE_SIZE = 8;
 
 export default {
   components: {
-    SkeletonImage,
-    LiquidCard
+    SkeletonImage
   },
   data(){
     return{
@@ -163,11 +161,19 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+/* 面板（L1）里直接放封面，不再套第二层玻璃 */
 h1 {
   text-align: left;
-  width:fit-content;
-  padding: 0 0 0 0px;
-  border-radius: 32px;
+  width: fit-content;
+  margin: 24px 0 12px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--ink-1);
+}
+h1:first-child {
+  margin-top: 0;
 }
 .home-warpper {
   width: 100%;
@@ -209,7 +215,7 @@ h1 {
 .cover {
   width: 175px;
   height: 175px;
-  border-radius: 20px;
+  border-radius: 12px;
   margin: auto;
   cursor: pointer;
   overflow: hidden;
@@ -219,10 +225,10 @@ h1 {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: all 0.3s ease-in-out;
+  transition: opacity 150ms var(--ease);
 }
 .cover:hover img {
-  transform: scale(1.05);
+  opacity: 0.88;
 }
 .name {
   text-align: center;
@@ -232,7 +238,9 @@ h1 {
   width: 100%;
   max-width: 175px;
   padding: 8px 0;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-1);
 }
 .trending-row::-webkit-scrollbar,
 .ranking-row::-webkit-scrollbar {
@@ -257,7 +265,7 @@ h1 {
   width: 100%;
   min-height: 200px;
   padding: 20px;
-  color: #666;
+  color: var(--ink-3);
   grid-column: 1 / -1; // 占满整行
 }
 .loading-spinner {
@@ -267,7 +275,7 @@ h1 {
   font-size: 14px;
   i {
     font-size: 18px;
-    color: rgb(246, 0, 46);
+    color: var(--ink-2);
   }
 }
 .no-more {
@@ -276,7 +284,7 @@ h1 {
   width: 100%;
   padding: 15px;
   font-size: 12px;
-  color: #999;
+  color: var(--ink-3);
 }
 // iPad 横竖屏响应式样式 (768px - 1024px)
 @media screen and (min-width: 768px) and (max-width: 1024px) {
@@ -315,9 +323,13 @@ h1 {
     padding: 0;
   }
   
+  /* 手机上列表成组：铺一层 L2 平涂 */
   .list-card {
     display: block;
-    margin: 10px 0;
+    margin: 0;
+    border-radius: 16px;
+    background: var(--glass-l2);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi);
     max-height: 400px;
     /* Fixed height is required for child height:100% and overflow:auto to work correctly */
     height: 400px; 
@@ -330,8 +342,7 @@ h1 {
   }
   
   h1 {
-    font-size: 24px;
-    padding: 10px 0;
+    margin: 16px 0 8px;
   }
   
   .cover-warpper {
@@ -364,11 +375,6 @@ h1 {
 }
 
 @media screen and (max-width: 520px) {
-  h1 {
-    font-size: 20px;
-    padding: 8px 0;
-  }
-
   /* 取消卡片内滚动：高度自适应，整页由 projects-section-content 单一滚动 */
   .list-card {
     height: auto;
@@ -390,7 +396,7 @@ h1 {
     height: auto;
     margin: 0;
     padding: 8px 0;
-    border-bottom: 0.5px solid rgba(0, 0, 0, 0.05);
+    border-bottom: 0.5px solid var(--hair);
   }
 
   .cover-warpper:last-of-type {

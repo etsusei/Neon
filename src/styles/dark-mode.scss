@@ -42,17 +42,8 @@ body.dark-mode-active {
     color: #171717 !important;
   }
   
-  /* Change Liquid Cards to #171717 in dark mode */
-  .liquid-card-tint {
-    background-color: #171717 !important;
-  }
-  
-  /* Optionally reduce the shine/border effect if it's too bright */
-  .liquid-card-shine {
-    box-shadow: inset 2px 2px 1px 0 rgba(255, 255, 255, 0.1),
-                inset -1px -1px 1px 1px rgba(255, 255, 255, 0.1) !important;
-  }
-  
+  /* LiquidCard 的 tint/shine 读 --glass-l1 / --glass-l1-shine，暗色值在 liquid-glass.scss 的 body.dark-mode-active 上 */
+
   /* Lyrics Overrides */
   .lyric-line {
     color: rgba(255, 255, 255, 0.35) !important;
@@ -99,11 +90,14 @@ body.dark-mode-active {
   .project-box-header span,
   .project-box-content-header p,
   .box-content-header,
-  .box-content-subheader,
-  .playlist-name,
-  .playlist-count {
+  .box-content-subheader {
     color: var(--text-primary) !important;
     transition: color 0.5s ease;
+  }
+
+  /* 上面的图标全局覆盖不能作用到按钮里：主按钮暗色下是白底，图标要跟按钮文字走 */
+  .neon-btn i {
+    color: inherit !important;
   }
   
   /* Volume Bar bg */

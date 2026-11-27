@@ -2,7 +2,7 @@
   <div class="settings-page">
     <!-- 用户卡片 -->
     <div class="user-card-wrapper">
-      <liquid-card custom-class="user-card-glass" :hover-effect="true">
+      <div class="settings-card glass-l2">
         <div class="user-card-content">
           <div class="avatar-wrapper">
             <div
@@ -13,18 +13,19 @@
             >
               <i v-if="!neteaseProfile || !neteaseProfile.avatarUrl" class="fa fa-user"></i>
             </div>
-            <div class="avatar-glow"></div>
           </div>
-          <h2 class="user-name">{{ neteaseProfile ? neteaseProfile.nickname : userInfo.username }}</h2>
-          <p class="user-id" v-if="neteaseProfile">网易云 UID: {{ neteaseProfile.userId }}</p>
-          <p class="user-id" v-else>ID: {{ userInfo.id }}</p>
+          <div class="user-text">
+            <h2 class="user-name">{{ neteaseProfile ? neteaseProfile.nickname : userInfo.username }}</h2>
+            <p class="user-id" v-if="neteaseProfile">网易云 UID {{ neteaseProfile.userId }}</p>
+            <p class="user-id" v-else>ID {{ userInfo.id }}</p>
+          </div>
         </div>
-      </liquid-card>
+      </div>
     </div>
 
     <!-- 设置卡片（自建账号才有用户名/密码可改） -->
     <div class="settings-card-wrapper" v-if="hasLocal">
-      <liquid-card custom-class="settings-card-glass">
+      <div class="settings-card glass-l2">
         <div class="settings-form-content">
           <form @submit.prevent="handleUpdate">
             <div class="form-row">
@@ -45,23 +46,23 @@
             <p v-if="error" class="msg error">{{ error }}</p>
             <p v-if="success" class="msg success">{{ success }}</p>
             
-            <button type="submit" class="btn-save" :disabled="loading">
+            <button type="submit" class="btn-save neon-btn neon-btn--primary" :disabled="loading">
               {{ loading ? '保存中...' : '保存修改' }}
             </button>
           </form>
         </div>
-      </liquid-card>
+      </div>
     </div>
 
     <!-- 外观：深色模式（移动端顶栏开关被隐藏，这里是手机上的唯一入口） -->
     <div class="settings-card-wrapper">
-      <liquid-card custom-class="settings-card-glass">
+      <div class="settings-card glass-l2">
         <div class="settings-form-content">
           <div class="form-row toggle-row">
             <label>深色模式</label>
             <button
               type="button"
-              class="btn-toggle-dark"
+              class="btn-toggle-dark neon-btn neon-btn--secondary"
               :class="{ active: isDarkMode }"
               @click="toggleDarkMode"
             >
@@ -70,18 +71,17 @@
             </button>
           </div>
         </div>
-      </liquid-card>
+      </div>
     </div>
 
     <!-- 退出登录 -->
-    <button class="btn-logout" @click="handleLogout">
+    <button class="btn-logout neon-btn neon-btn--secondary" @click="handleLogout">
       <i class="fa fa-sign-out"></i> 退出登录
     </button>
   </div>
 </template>
 
 <script>
-import LiquidCard from '../components/LiquidCard.vue'
 import { updateProfile } from '../api/userApi'
 import { getNeteaseProfile, clearNeteaseLogin } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
@@ -100,9 +100,6 @@ export default {
       neteaseProfile: null,
       hasLocal: false
     }
-  },
-  components: {
-    LiquidCard
   },
   computed: {
     isDarkMode() {
@@ -196,197 +193,150 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+/* 页面在 L1 面板里：各张卡片都是 L2 平涂，不再套 LiquidCard */
 .settings-page {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 30px 20px;
-  max-width: 500px; /* Slightly wider */
+  align-items: stretch;
+  padding: 24px 20px;
+  max-width: 500px;
   margin: 0 auto;
-  gap: 20px;
+  gap: 16px;
+  color: var(--ink-1);
+  text-align: left;
 }
 
-// Wrapper to hold LiquidCard
 .user-card-wrapper, .settings-card-wrapper {
   width: 100%;
-  position: relative;
-  /* Make sure liquid card can determine its size */
+}
+
+.settings-card {
+  border-radius: 16px;
 }
 
 .user-card-content {
-  padding: 30px 20px;
+  padding: 20px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  /* background: rgba(255, 255, 255, 0.1); No opaque bg */
+  gap: 16px;
 }
 
 .avatar-wrapper {
-  position: relative;
-  display: inline-block;
-  margin-bottom: 15px;
+  flex: none;
 }
 
 .avatar {
-  width: 90px;
-  height: 90px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--glass-l2-strong);
+  box-shadow: inset 0 0 0 1px var(--hair);
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-  z-index: 1;
-  box-shadow: 0 0 15px rgba(118, 75, 162, 0.5); /* Neon glow */
-  
+
   i {
-    font-size: 40px;
-    color: white;
+    font-size: 28px;
+    color: var(--ink-2);
   }
 }
 
-.avatar-glow {
-  position: absolute;
-  top: -5px;
-  left: -5px;
-  right: -5px;
-  bottom: -5px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 50%;
-  filter: blur(15px);
-  opacity: 0.6; /* Boosted */
-  z-index: 0;
+.user-text {
+  min-width: 0;
 }
 
 .user-name {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--main-color); /* Use app theme color */
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .user-id {
-  margin: 8px 0 0;
-  font-size: 14px;
-  color: var(--light-font);
-  opacity: 0.8;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-// Settings Form
 .settings-form-content {
-  padding: 25px;
+  padding: 20px;
 }
 
 .form-row {
-  margin-bottom: 20px;
-  
+  margin-bottom: 16px;
+
   label {
     display: block;
     margin-bottom: 8px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--main-color);
-    
+    font-size: 13px;
+    color: var(--ink-2);
+
     .required {
-      color: #ff4d4f;
+      color: var(--ink-3);
       margin-left: 2px;
     }
   }
-  
+
   input {
     width: 100%;
-    padding: 14px 16px;
-    border: 1px solid rgba(255,255,255,0.3);
-    border-radius: 12px;
-    font-size: 15px;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 14px;
     box-sizing: border-box;
-    transition: all 0.3s;
-    background: rgba(255, 255, 255, 0.1); /* Glassy input */
-    color: var(--main-color);
-    
+    background: var(--glass-l2);
+    box-shadow: inset 0 0 0 1px var(--hair);
+    color: var(--ink-1);
+    transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+
     &:focus {
       outline: none;
-      border-color: #764ba2;
-      background: rgba(255, 255, 255, 0.2);
-      box-shadow: 0 0 10px rgba(118, 75, 162, 0.3);
+      background: var(--glass-l2-hover);
+      box-shadow: inset 0 0 0 1px var(--ink-2);
     }
-    
+
     &::placeholder {
-      color: rgba(0,0,0,0.4); /* Darker placeholder for glass */
-      .dark & {
-         color: rgba(255,255,255,0.4);
-      }
+      color: var(--ink-3);
     }
   }
 }
 
+/* 成功/失败是语义色，只用在文字上 */
 .msg {
-  margin: 0 0 15px;
-  padding: 12px 15px;
-  border-radius: 10px;
-  font-size: 14px;
-  
+  margin: 0 0 16px;
+  font-size: 13px;
+
   &.error {
-    color: #ff4d4f;
-    background: rgba(255, 77, 79, 0.1);
-    border: 1px solid rgba(255, 77, 79, 0.2);
+    color: var(--negative);
   }
-  
+
   &.success {
-    color: #52c41a;
-    background: rgba(82, 196, 26, 0.1);
-    border: 1px solid rgba(82, 196, 26, 0.2);
+    color: var(--positive);
   }
 }
 
 .btn-save {
   width: 100%;
-  padding: 15px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  border: none;
-  border-radius: 12px;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s;
-  box-shadow: 0 4px 15px rgba(118, 75, 162, 0.3);
-  
-  &:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(118, 75, 162, 0.5);
-  }
-  
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
+  height: 44px;
+  border-radius: 10px;
+  font-size: 14px;
 }
 
-// Logout button
 .btn-logout {
   width: 100%;
-  padding: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--light-font);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 12px;
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  height: 44px;
+  border-radius: 10px;
+  font-size: 14px;
   gap: 8px;
-  transition: all 0.3s;
-  backdrop-filter: blur(5px);
-  
-  &:hover {
-    background: rgba(255, 77, 79, 0.8);
-    border-color: #ff4d4f;
-    color: white;
-    box-shadow: 0 0 15px rgba(255, 77, 79, 0.4);
-  }
 }
 
 /* 深色模式开关行 */
@@ -394,32 +344,27 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 0;
+
+  label {
+    margin-bottom: 0;
+    font-size: 14px;
+    color: var(--ink-1);
+  }
 }
 
 .btn-toggle-dark {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 20px;
-  background: rgba(0, 0, 0, 0.08);
-  color: inherit;
-  font-size: 14px;
-  cursor: pointer;
-  transition: all 0.2s;
 
   &.active {
-    background: #1f1c2e;
-    color: #fff;
+    background: var(--glass-l2-strong);
   }
 }
 
 /* 移动端：为底部导航和迷你播放条留出空间 */
 @media screen and (max-width: 520px) {
   .settings-page {
-    padding-bottom: 24px;
+    padding: 16px 4px 24px;
   }
 }
-
 </style>

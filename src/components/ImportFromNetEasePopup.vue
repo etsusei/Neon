@@ -17,14 +17,13 @@
               placeholder="输入网易云用户ID"
               @keyup.enter="searchPlaylists"
             />
-            <button @click="searchPlaylists" :disabled="!userId.trim() || searching">
+            <button class="neon-btn neon-btn--primary" @click="searchPlaylists" :disabled="!userId.trim() || searching">
               <i class="fa" :class="searching ? 'fa-spinner fa-spin' : 'fa-search'"></i>
               {{ searching ? '查询中...' : '查询' }}
             </button>
           </div>
           
           <div class="hint">
-            <i class="fa fa-info-circle"></i>
             在网易云音乐中打开用户主页，URL中的数字就是用户ID
           </div>
           
@@ -75,7 +74,7 @@
               </div>
             </div>
             <button 
-              class="import-btn" 
+              class="import-btn neon-btn neon-btn--primary"
               @click="importSelected" 
               :disabled="selectedIds.length === 0 || importing"
             >
@@ -252,13 +251,14 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+/* L3 浮层，颜色来自 styles/liquid-glass.scss 的玻璃变量（暗色随 body.dark-mode-active 切换） */
 .import-overlay {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.4);
   z-index: 200;
   display: flex;
   align-items: center;
@@ -267,141 +267,158 @@ export default {
 
 .import-popup {
   width: 420px;
+  max-width: calc(100vw - 24px);
   max-height: 70vh;
-  background: rgba(255, 255, 255, 0.98);
-  backdrop-filter: blur(20px);
-  border-radius: 16px;
+  background: var(--glass-l3);
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  border-radius: 20px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  color: var(--ink-1);
+  box-shadow: var(--glass-l3-shadow), inset 0 1px 0 var(--glass-l3-shine), inset 0 0 0 1px var(--hair);
 }
 
 .popup-header {
   display: flex;
   align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-  
+  height: 56px;
+  padding: 0 12px 0 20px;
+  flex: none;
+
   .popup-title {
-    font-size: 17px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 500;
   }
-  
+
   .popup-close {
     margin-left: auto;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    border-radius: 50%;
-    
+    border-radius: 8px;
+    color: var(--ink-2);
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+
     &:hover {
-      background: rgba(0, 0, 0, 0.1);
+      background: var(--glass-l2-hover);
+      color: var(--ink-1);
     }
   }
 }
 
 .search-section {
   display: flex;
-  gap: 10px;
-  padding: 16px 20px;
-  
+  gap: 8px;
+  padding: 0 16px 8px;
+
   input {
     flex: 1;
-    padding: 12px 14px;
-    border: 2px solid #eee;
-    border-radius: 10px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
     font-size: 14px;
-    
+    color: var(--ink-1);
+    background: var(--glass-l2);
+    box-shadow: inset 0 0 0 1px var(--hair);
+    transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+
+    &::placeholder {
+      color: var(--ink-3);
+    }
+
     &:focus {
       outline: none;
-      border-color: #667eea;
+      background: var(--glass-l2-hover);
+      box-shadow: inset 0 0 0 1px var(--ink-2);
     }
   }
-  
-  button {
-    padding: 12px 18px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    border: none;
-    border-radius: 10px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+
+  .neon-btn {
+    height: 36px;
+    padding: 0 16px;
     font-size: 14px;
-    
-    &:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
   }
 }
 
 .hint {
   padding: 0 20px 12px;
   font-size: 12px;
-  color: #999;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  line-height: 16px;
+  color: var(--ink-3);
 }
 
 .playlists-section {
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--hair);
 }
 
 .select-bar {
-  padding: 10px 20px;
-  background: rgba(102, 126, 234, 0.1);
-  
+  padding: 8px 20px;
+
   .checkbox-label {
     display: flex;
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 13px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--solid);
   }
 }
 
 .playlists-list {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 0;
+  padding: 0 8px 8px;
 }
 
 .playlist-item {
   display: flex;
   align-items: center;
-  padding: 10px 20px;
+  gap: 12px;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 10px;
   cursor: pointer;
-  transition: background 0.2s;
-  
+  transition: background-color 150ms var(--ease);
+
   &:hover {
-    background: rgba(0, 0, 0, 0.03);
+    background: var(--glass-l2-hover);
   }
-  
+
   &.selected {
-    background: rgba(102, 126, 234, 0.1);
+    background: var(--glass-l2-strong);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi);
   }
-  
+
   input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    margin-right: 12px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
     cursor: pointer;
+    accent-color: var(--solid);
   }
 }
 
 .playlist-cover {
-  width: 45px;
-  height: 45px;
+  width: 40px;
+  height: 40px;
   border-radius: 8px;
   background-size: cover;
   background-position: center;
@@ -409,14 +426,14 @@ export default {
 }
 
 .playlist-info {
-  margin-left: 12px;
   flex: 1;
   min-width: 0;
+  text-align: left;
 }
 
 .playlist-name {
   font-size: 14px;
-  font-weight: 500;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -424,64 +441,53 @@ export default {
 
 .playlist-meta {
   font-size: 12px;
-  color: #999;
-  margin-top: 3px;
+  line-height: 16px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .empty-state {
   padding: 40px 20px;
   text-align: center;
-  color: #999;
+  color: var(--ink-3);
 }
 
 .action-bar {
-  padding: 16px 20px;
-  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  padding: 16px;
+  border-top: 1px solid var(--hair);
 }
 
 .progress-info {
   margin-bottom: 12px;
   text-align: center;
-  
+  font-variant-numeric: tabular-nums;
+
   .progress-text {
     font-size: 13px;
-    color: #333;
-    font-weight: 500;
+    color: var(--ink-1);
     margin-bottom: 4px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  
+
   .progress-detail {
     font-size: 12px;
-    color: #999;
+    color: var(--ink-3);
   }
 }
 
 .import-btn {
   width: 100%;
-  padding: 14px;
-  background: linear-gradient(135deg, #52c41a 0%, #389e0d 100%);
-  color: white;
-  border: none;
+  height: 44px;
   border-radius: 10px;
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 14px;
   gap: 8px;
-  
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
 }
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s;
+  transition: opacity 0.2s var(--ease);
 }
 
 .fade-enter-from,

@@ -98,7 +98,7 @@ export default {
     // 从自己的网易云歌单里删除歌曲（确认弹窗风格与本地歌单一致）
     async removeTrack(track) {
       try {
-        await ElMessageBox.confirm(`确定要从歌单中移除「${track.name}」吗？`, "确认移除", {
+        await ElMessageBox.confirm(`确定要从歌单中移除「${track.name}」吗？`, "移除歌曲", {
           confirmButtonText: "移除",
           cancelButtonText: "取消",
           type: "warning",

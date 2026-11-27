@@ -1,7 +1,7 @@
 <template>
   <div class="liquid-card" :class="customClass" :style="containerStyle" @click="$emit('click', $event)">
     <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion }"></div>
-    <div class="liquid-card-tint" :style="tintStyle"></div>
+    <div class="liquid-card-tint" :class="{ 'liquid-card-tint--custom': tintOpacity !== undefined }" :style="tintStyle"></div>
     <div class="liquid-card-shine" :style="shineStyle"></div>
     <div class="liquid-card-content">
       <slot></slot>
@@ -25,7 +25,7 @@ export default {
       type: String,
       default: '32px'
     },
-    // Tint opacity (default 0.25)
+    // 自定义白色 tint 透明度；不传时用 L1 面板的 --glass-l1（亮/暗自动切换）
     tintOpacity: {
       type: Number,
       default: undefined
@@ -95,12 +95,6 @@ export default {
   /* No default background opacity to avoid stacking issues */
 }
 
-/* Optional hover effect */
-.liquid-card:hover {
-  transform: scale(1.0); /* Default no scale */
-  transition: transform 0.3s ease;
-}
-
 /* Effect Layer (The Distortion) */
 .liquid-card-effect {
   position: absolute;
@@ -111,14 +105,18 @@ export default {
   pointer-events: none;
 }
 
-/* Tint Layer (Whitening) */
+/* Tint Layer：默认是 L1 面板层，见 styles/liquid-glass.scss */
 .liquid-card-tint {
   z-index: 1;
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background-color: var(--glass-l1);
+  transition: background-color 0.5s var(--ease);
+}
+
+.liquid-card-tint--custom {
   background-color: rgba(255, 255, 255, var(--glass-opacity));
-  transition: background-color 0.5s ease; /* Smooth tint color transition */
 }
 
 /* Shine Layer (Highlight Borders) */
@@ -128,9 +126,9 @@ export default {
   z-index: 2;
   overflow: hidden;
   pointer-events: none;
-  box-shadow: 
-    inset 2px 2px 1px 0 rgba(255, 255, 255, 0.5),
-    inset -1px -1px 1px 1px rgba(255, 255, 255, 0.5);
+  box-shadow:
+    inset 2px 2px 1px 0 var(--glass-l1-shine),
+    inset -1px -1px 1px 1px var(--glass-l1-shine);
 }
 
 /* Content Layer (The actual content) */

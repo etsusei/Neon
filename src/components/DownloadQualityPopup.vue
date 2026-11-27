@@ -16,12 +16,10 @@
           </div>
 
           <div class="song-brief" v-if="song">
-            <i class="fa fa-music"></i>
             <span>{{ song.name }}<template v-if="song.artist"> - {{ song.artist }}</template></span>
           </div>
 
           <div class="max-quality-tip" v-if="maxLevelLabel">
-            <i class="fa fa-signal"></i>
             <span>本曲最高音质：{{ maxLevelLabel }}</span>
           </div>
 
@@ -58,7 +56,7 @@
               </div>
             </div>
 
-            <button class="download-btn" @click="confirmDownload" :disabled="checking">
+            <button class="download-btn neon-btn neon-btn--primary" @click="confirmDownload" :disabled="checking">
               <i class="fa" :class="checking ? 'fa-spinner fa-spin' : 'fa-download'"></i>
               {{ checking ? '正在检查资源...' : '开始下载' }}
             </button>
@@ -74,8 +72,8 @@
                 是否重新选择质量和格式？
               </div>
               <div class="fail-actions">
-                <button class="btn-secondary" @click="failInfo = null">重新选择</button>
-                <button class="btn-primary" @click="downloadAnyway" :disabled="checking">
+                <button class="neon-btn neon-btn--secondary" @click="failInfo = null">重新选择</button>
+                <button class="neon-btn neon-btn--primary" @click="downloadAnyway" :disabled="checking">
                   下载可用音质
                 </button>
               </div>
@@ -84,8 +82,8 @@
               <div class="fail-title">暂时无法获取该歌曲的下载资源</div>
               <div class="fail-desc">可能是所选质量/格式没有对应资源，是否重新选择？</div>
               <div class="fail-actions">
-                <button class="btn-secondary" @click="close">取消</button>
-                <button class="btn-primary" @click="failInfo = null">重新选择</button>
+                <button class="neon-btn neon-btn--secondary" @click="close">取消</button>
+                <button class="neon-btn neon-btn--primary" @click="failInfo = null">重新选择</button>
               </div>
             </template>
           </div>
@@ -424,6 +422,8 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+/* L3 浮层。没有强调色：选中靠更实的 L2，主按钮和进度条用墨色。
+   颜色全部来自 styles/liquid-glass.scss 的玻璃变量，暗色由 body.dark-mode-active 上的变量切换 */
 .dl-overlay {
   position: fixed;
   top: 0;
@@ -437,22 +437,14 @@ export default {
   justify-content: center;
 }
 
-/* 液态玻璃容器：结构与 LiquidCard 一致(effect/tint/shine/content 四层) */
 .dl-popup {
   position: relative;
   isolation: isolate;
   width: 360px;
   border-radius: 20px;
   overflow: hidden;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
-  color: rgba(0, 0, 0, 0.85);
-  --dl-accent: #1f6f64;
-  --dl-accent-strong: #164c45;
-  --dl-accent-soft: rgba(31, 111, 100, 0.14);
-  --dl-button-start: #172321;
-  --dl-button-mid: #1f6f64;
-  --dl-button-end: #b49a62;
-  --dl-button-shadow: rgba(31, 111, 100, 0.28);
+  box-shadow: var(--glass-l3-shadow);
+  color: var(--ink-1);
 }
 
 .dl-glass-effect {
@@ -471,8 +463,8 @@ export default {
   z-index: 1;
   inset: 0;
   pointer-events: none;
-  background-color: rgba(255, 255, 255, 0.45);
-  transition: background-color 0.5s ease;
+  background-color: var(--glass-l3);
+  transition: background-color 0.5s var(--ease);
 }
 
 .dl-glass-shine {
@@ -482,9 +474,7 @@ export default {
   pointer-events: none;
   overflow: hidden;
   border-radius: inherit;
-  box-shadow:
-    inset 2px 2px 1px 0 rgba(255, 255, 255, 0.5),
-    inset -1px -1px 1px 1px rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 var(--glass-l3-shine), inset 0 0 0 1px var(--hair);
 }
 
 .dl-glass-content {
@@ -497,44 +487,41 @@ export default {
 .popup-header {
   display: flex;
   align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  height: 56px;
+  padding: 0 12px 0 20px;
 
   .popup-title {
-    font-size: 17px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 500;
   }
 
   .popup-close {
     margin-left: auto;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    border-radius: 50%;
-    transition: background 0.2s;
+    border-radius: 8px;
+    color: var(--ink-2);
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
 
     &:hover {
-      background: rgba(0, 0, 0, 0.1);
+      background: var(--glass-l2-hover);
+      color: var(--ink-1);
     }
   }
 }
 
 .song-brief {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 20px 0;
-  font-size: 13px;
-  color: rgba(0, 0, 0, 0.6);
-
-  i {
-    color: var(--dl-accent);
-  }
+  padding: 0 20px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-1);
 
   span {
+    display: block;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -542,241 +529,189 @@ export default {
 }
 
 .max-quality-tip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 20px 0;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--dl-accent-soft);
+  padding: 2px 20px 0;
   font-size: 12px;
-  color: var(--dl-accent-strong);
-
-  i {
-    font-size: 11px;
-  }
+  line-height: 16px;
+  color: var(--ink-3);
 }
 
 .select-section {
-  padding: 12px 20px 20px;
+  padding: 4px 16px 16px;
 }
 
 .section-label {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
-  margin: 12px 0 8px;
+  line-height: 16px;
+  color: var(--ink-3);
+  margin: 12px 4px 8px;
 }
 
+/* 格式：分段切换 */
 .format-tabs {
   display: flex;
-  gap: 8px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--glass-l2);
+  box-shadow: inset 0 1px 0 var(--glass-l2-hi);
 }
 
 .format-tab {
   flex: 1;
-  text-align: center;
-  padding: 9px 0;
-  border: 1.5px solid rgba(0, 0, 0, 0.12);
-  background: rgba(255, 255, 255, 0.25);
-  border-radius: 10px;
-  font-size: 14px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
 
-  &:hover {
-    border-color: rgba(0, 0, 0, 0.25);
+  &:hover:not(.active):not(.unavailable) {
+    color: var(--ink-1);
   }
 
   &.active {
-    border-color: var(--dl-accent);
-    background: var(--dl-accent-soft);
-    color: var(--dl-accent-strong);
-    font-weight: 600;
+    background: var(--glass-l2-strong);
+    color: var(--ink-1);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi), 0 1px 2px rgba(0, 0, 0, 0.06);
   }
 
   &.unavailable {
     opacity: 0.4;
     cursor: not-allowed;
-
-    &:hover {
-      border-color: rgba(0, 0, 0, 0.12);
-    }
   }
 }
 
+/* 音质：选中行是更实的 L2 + 墨色圆点 */
 .level-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
 .level-item {
   display: flex;
   align-items: center;
-  padding: 10px 12px;
-  border: 1.5px solid rgba(0, 0, 0, 0.12);
-  background: rgba(255, 255, 255, 0.25);
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 12px;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 150ms var(--ease);
 
-  &:hover {
-    border-color: rgba(0, 0, 0, 0.25);
+  &:hover:not(.unavailable) {
+    background: var(--glass-l2-hover);
   }
 
-  &.selected {
-    border-color: var(--dl-accent);
-    background: var(--dl-accent-soft);
+  &.selected,
+  &.selected:hover {
+    background: var(--glass-l2-strong);
+    box-shadow: inset 0 1px 0 var(--glass-l2-hi), 0 1px 2px rgba(0, 0, 0, 0.06);
   }
 
   &.unavailable {
     opacity: 0.4;
     cursor: not-allowed;
-
-    &:hover {
-      border-color: rgba(0, 0, 0, 0.12);
-    }
   }
 }
 
 .max-badge {
-  display: inline-block;
   margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.5;
-  vertical-align: 1px;
-  background: var(--dl-accent-soft);
-  color: var(--dl-accent-strong);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-3);
 }
 
 .level-radio {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(0, 0, 0, 0.25);
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  margin-right: 12px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 
   span {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: var(--dl-accent);
+    background: var(--ink-1);
   }
 }
 
 .level-item.selected .level-radio {
-  border-color: var(--dl-accent);
+  box-shadow: inset 0 0 0 1.5px var(--ink-1);
+}
+
+.level-info {
+  min-width: 0;
 }
 
 .level-name {
   font-size: 14px;
-  font-weight: 500;
+  line-height: 20px;
 }
 
 .level-desc {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
-  margin-top: 2px;
+  line-height: 16px;
+  color: var(--ink-3);
 }
 
 .download-btn {
   width: 100%;
+  height: 44px;
   margin-top: 16px;
-  padding: 13px;
-  background: linear-gradient(135deg, var(--dl-button-start) 0%, var(--dl-button-mid) 68%, var(--dl-button-end) 100%);
-  color: white;
-  border: none;
   border-radius: 10px;
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 14px;
   gap: 8px;
-  box-shadow: 0 10px 22px var(--dl-button-shadow);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
-
-  &:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 14px 26px var(--dl-button-shadow);
-    filter: saturate(1.05);
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
 }
 
 .fail-section {
-  padding: 20px;
+  padding: 8px 20px 20px;
   text-align: center;
 }
 
 .fail-icon {
-  font-size: 36px;
-  color: #faad14;
-  margin-bottom: 10px;
+  font-size: 32px;
+  color: var(--ink-3);
+  margin-bottom: 8px;
 }
 
 .fail-title {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 8px;
 }
 
 .fail-desc {
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.6);
+  color: var(--ink-2);
   line-height: 1.7;
   margin-bottom: 16px;
+
+  b {
+    font-weight: 500;
+    color: var(--ink-1);
+  }
 }
 
 .fail-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 
-  button {
+  .neon-btn {
     flex: 1;
-    padding: 11px 0;
-    border-radius: 10px;
+    height: 40px;
     font-size: 14px;
-    cursor: pointer;
-    border: none;
-    transition: background 0.2s;
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-  }
-
-  .btn-secondary {
-    background: rgba(0, 0, 0, 0.08);
-    color: rgba(0, 0, 0, 0.75);
-
-    &:hover {
-      background: rgba(0, 0, 0, 0.14);
-    }
-  }
-
-  .btn-primary {
-    background: linear-gradient(135deg, var(--dl-button-start) 0%, var(--dl-button-mid) 68%, var(--dl-button-end) 100%);
-    color: white;
-    box-shadow: 0 8px 18px var(--dl-button-shadow);
   }
 }
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s;
+  transition: opacity 0.2s var(--ease);
 }
 
 .fade-enter-from,
@@ -803,25 +738,22 @@ export default {
   }
 
   .popup-header {
-    padding: 14px 16px;
+    padding: 0 8px 0 16px;
   }
 
-  .song-brief {
-    padding: 10px 16px 0;
-  }
-
+  .song-brief,
   .max-quality-tip {
-    margin-right: 16px;
-    margin-left: 16px;
+    padding-left: 16px;
+    padding-right: 16px;
   }
 
   .select-section {
-    padding: 10px 16px 16px;
+    padding: 4px 12px 16px;
   }
 }
 </style>
 
-<!-- 下载进度条 teleport 到 body，不能用 scoped -->
+<!-- 下载进度卡 teleport 到 body，不能用 scoped；L3 浮层 -->
 <style lang="scss">
 .dl-progress-stack {
   position: fixed;
@@ -836,24 +768,25 @@ export default {
 }
 
 .dl-progress-item {
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  background: var(--glass-l3);
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  box-shadow: var(--glass-l3-shadow), inset 0 1px 0 var(--glass-l3-shine), inset 0 0 0 1px var(--hair);
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.85);
+  color: var(--ink-1);
 }
 
 .dl-progress-name {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 7px;
+  margin-bottom: 8px;
+  font-size: 13px;
 
   i {
-    color: #1f6f64;
+    color: var(--ink-3);
     flex-shrink: 0;
   }
 
@@ -867,19 +800,19 @@ export default {
 .dl-progress-bar {
   height: 4px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--hair);
   overflow: hidden;
 }
 
 .dl-progress-fill {
   height: 100%;
   border-radius: 2px;
-  background: linear-gradient(90deg, #1f6f64, #b49a62);
-  transition: width 0.25s ease;
+  background: var(--ink-1);
+  transition: width 0.25s var(--ease);
 
   // 拿不到 content-length 时的不确定态：滚动光带
   &.indeterminate {
-    background: linear-gradient(90deg, rgba(31, 111, 100, 0.25), #1f6f64, rgba(31, 111, 100, 0.25));
+    background: linear-gradient(90deg, var(--hair), var(--ink-2), var(--hair));
     background-size: 200% 100%;
     animation: dl-indeterminate 1.2s linear infinite;
   }
@@ -891,126 +824,8 @@ export default {
 }
 
 .dl-progress-meta {
-  margin-top: 5px;
-  color: rgba(0, 0, 0, 0.5);
-}
-
-body.dark-mode-active {
-  .dl-progress-item {
-    background: rgba(30, 30, 30, 0.92);
-    color: #e0e0e0;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-  }
-
-  .dl-progress-name i {
-    color: #66d2bd;
-  }
-
-  .dl-progress-bar {
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  .dl-progress-fill {
-    background: linear-gradient(90deg, #1d6b60, #a98d55);
-
-    &.indeterminate {
-      background: linear-gradient(90deg, rgba(102, 210, 189, 0.2), #66d2bd, rgba(102, 210, 189, 0.2));
-      background-size: 200% 100%;
-    }
-  }
-
-  .dl-progress-meta {
-    color: rgba(255, 255, 255, 0.45);
-  }
-}
-</style>
-
-<!-- 暗色模式覆盖：弹窗 teleport 到 body，取不到 .app-container 上的变量，用 body 上的类名适配 -->
-<style lang="scss">
-body.dark-mode-active {
-  .dl-popup {
-    color: #e0e0e0;
-    --dl-accent: #66d2bd;
-    --dl-accent-strong: #9fe4d6;
-    --dl-accent-soft: rgba(102, 210, 189, 0.18);
-    --dl-button-start: #101716;
-    --dl-button-mid: #1d6b60;
-    --dl-button-end: #a98d55;
-    --dl-button-shadow: rgba(102, 210, 189, 0.18);
-  }
-
-  .dl-glass-tint {
-    background-color: rgba(23, 23, 23, 0.75);
-  }
-
-  .dl-glass-shine {
-    box-shadow:
-      inset 2px 2px 1px 0 rgba(255, 255, 255, 0.1),
-      inset -1px -1px 1px 1px rgba(255, 255, 255, 0.1);
-  }
-
-  .dl-popup .popup-header {
-    border-bottom-color: rgba(255, 255, 255, 0.1);
-
-    .popup-close:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
-  }
-
-  .dl-popup .song-brief {
-    color: rgba(255, 255, 255, 0.65);
-  }
-
-  .dl-popup .section-label,
-  .dl-popup .level-desc {
-    color: rgba(255, 255, 255, 0.45);
-  }
-
-  .dl-popup .format-tab,
-  .dl-popup .level-item {
-    border-color: rgba(255, 255, 255, 0.15);
-    background: rgba(255, 255, 255, 0.05);
-
-    &:hover {
-      border-color: rgba(255, 255, 255, 0.3);
-    }
-  }
-
-  .dl-popup .format-tab.unavailable:hover,
-  .dl-popup .level-item.unavailable:hover {
-    border-color: rgba(255, 255, 255, 0.15);
-  }
-
-  .dl-popup .format-tab.active {
-    border-color: var(--dl-accent);
-    background: var(--dl-accent-soft);
-    color: var(--dl-accent-strong);
-  }
-
-  .dl-popup .level-item.selected {
-    border-color: var(--dl-accent);
-    background: var(--dl-accent-soft);
-  }
-
-  .dl-popup .level-radio {
-    border-color: rgba(255, 255, 255, 0.3);
-  }
-
-  .dl-popup .level-item.selected .level-radio {
-    border-color: var(--dl-accent);
-  }
-
-  .dl-popup .fail-desc {
-    color: rgba(255, 255, 255, 0.65);
-  }
-
-  .dl-popup .btn-secondary {
-    background: rgba(255, 255, 255, 0.12);
-    color: #e0e0e0;
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.18);
-    }
-  }
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 </style>

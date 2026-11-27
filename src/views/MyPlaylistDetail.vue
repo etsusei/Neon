@@ -11,7 +11,7 @@
           <p>{{ songs.length }} 首歌曲</p>
         </div>
       </div>
-      <button class="play-all-btn" @click="playAll" v-if="songs.length > 0">
+      <button class="play-all-btn neon-btn neon-btn--primary" @click="playAll" v-if="songs.length > 0">
         <i class="fa fa-play"></i> 播放全部
       </button>
     </div>
@@ -125,7 +125,7 @@ export default {
     },
     async removeSong(song) {
       try {
-        await ElMessageBox.confirm(`确定要从歌单中移除「${song.song_name}」吗？`, '确认移除', {
+        await ElMessageBox.confirm(`确定要从歌单中移除「${song.song_name}」吗？`, '移除歌曲', {
           confirmButtonText: '移除',
           cancelButtonText: '取消',
           type: 'warning',
@@ -220,21 +220,11 @@ export default {
 }
 
 .play-all-btn {
-  padding: 12px 24px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  border: none;
-  border-radius: 25px;
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 10px;
+  font-size: 14px;
   gap: 8px;
-  transition: all 0.2s;
-  
-  &:hover {
-    transform: scale(1.05);
-  }
 }
 
 .songs-list {
@@ -292,17 +282,15 @@ export default {
   gap: 4px;
   
   i {
-    color: #999;
+    color: var(--ink-3);
     padding: 8px;
+    border-radius: 8px;
     cursor: pointer;
-    transition: color 0.2s;
-    
-    &.fa-download:hover {
-      color: #52c41a;
-    }
-    
-    &.fa-trash:hover {
-      color: #f5222d;
+    transition: color 150ms var(--ease), background-color 150ms var(--ease);
+
+    &:hover {
+      color: var(--ink-1);
+      background: var(--glass-l2);
     }
   }
 }

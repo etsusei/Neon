@@ -1,6 +1,144 @@
-﻿:root {
-  /* Global Glass Opacity Control */
-  --glass-opacity: 0.25; 
+﻿/*
+ * 玻璃层级：全站不用强调色，层级只靠透明度区分。
+ *   L0 背景  封面动态背景，唯一的颜色来源
+ *   L1 面板  三栏大面板、头部搜索、播放条（LiquidCard 默认，保留物理折射）
+ *   L2 面板里的东西  卡片、输入框、tab、hover/选中行：平涂，不折射不模糊，不要再套 LiquidCard
+ *   L3 浮层  弹窗、确认框、下拉菜单、下载进度：blur 24 + 中性阴影
+ * 文字/图标/分隔线只用一种墨色的三档透明度；主按钮是最实的一块（--solid）。
+ * 暗色值定义在 body.dark-mode-active 上，teleport 到 body 的弹窗也能继承。
+ */
+:root {
+  /* 旧接口：LiquidCard 传 tint-opacity 时仍按这个白色透明度算（Login 在用） */
+  --glass-opacity: 0.25;
+
+  --glass-l1: rgba(255, 255, 255, 0.18);
+  --glass-l1-shine: rgba(255, 255, 255, 0.5);
+  --glass-l2: rgba(255, 255, 255, 0.30);
+  --glass-l2-hover: rgba(255, 255, 255, 0.42);
+  --glass-l2-strong: rgba(255, 255, 255, 0.68);
+  --glass-l2-hi: rgba(255, 255, 255, 0.45);
+  --glass-l3: rgba(255, 255, 255, 0.60);
+  --glass-l3-shine: rgba(255, 255, 255, 0.6);
+  --glass-l3-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  --ink-1: rgba(0, 0, 0, 0.88);
+  --ink-2: rgba(0, 0, 0, 0.62);
+  --ink-3: rgba(0, 0, 0, 0.48);
+  --hair: rgba(0, 0, 0, 0.08);
+  --solid: rgba(0, 0, 0, 0.88);
+  --on-solid: #ffffff;
+
+  /* 语义色：只表达成功/失败，只用在文字上 */
+  --positive: #16a34a;
+  --negative: #dc2626;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 暗色模式下主界面背后是纯黑（封面背景只在播放器展开时出现），
+   所以各档是在黑底上往白提亮：L1 ≈ 原来的 #171717，L3 再亮一档，浮层比面板更“近” */
+body.dark-mode-active {
+  --glass-l1: rgba(255, 255, 255, 0.09);
+  --glass-l1-shine: rgba(255, 255, 255, 0.12);
+  --glass-l2: rgba(255, 255, 255, 0.06);
+  --glass-l2-hover: rgba(255, 255, 255, 0.10);
+  --glass-l2-strong: rgba(255, 255, 255, 0.14);
+  --glass-l2-hi: rgba(255, 255, 255, 0.08);
+  --glass-l3: rgba(38, 38, 40, 0.82);
+  --glass-l3-shine: rgba(255, 255, 255, 0.12);
+  --glass-l3-shadow: 0 8px 24px rgba(0, 0, 0, 0.40);
+
+  --ink-1: rgba(255, 255, 255, 0.92);
+  --ink-2: rgba(255, 255, 255, 0.62);
+  --ink-3: rgba(255, 255, 255, 0.42);
+  --hair: rgba(255, 255, 255, 0.08);
+  --solid: rgba(255, 255, 255, 0.90);
+  --on-solid: #111111;
+
+  --positive: #4cc38a;
+  --negative: #e5484d;
+}
+
+/* L2：面板里的平涂层 */
+.glass-l2 {
+  background: var(--glass-l2);
+  box-shadow: inset 0 1px 0 var(--glass-l2-hi);
+}
+
+/* 通用按钮：主按钮最实，次按钮是 L2 + 细线 */
+.neon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), opacity 150ms var(--ease), transform 150ms var(--ease);
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &--primary {
+    background: var(--solid);
+    color: var(--on-solid);
+
+    &:hover:not(:disabled) {
+      opacity: 0.92;
+    }
+  }
+
+  &--secondary {
+    background: var(--glass-l2);
+    color: var(--ink-1);
+    box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 var(--glass-l2-hi);
+
+    &:hover:not(:disabled) {
+      background: var(--glass-l2-hover);
+    }
+  }
+}
+
+/* 分段切换：L2 轨道里放一块更实的 L2 */
+.neon-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--glass-l2);
+  box-shadow: inset 0 1px 0 var(--glass-l2-hi);
+
+  button {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+
+    &:hover:not(.active) {
+      color: var(--ink-1);
+    }
+
+    &.active {
+      background: var(--glass-l2-strong);
+      color: var(--ink-1);
+      box-shadow: inset 0 1px 0 var(--glass-l2-hi), 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+  }
 }
 
 /* Liquid glass back button */
