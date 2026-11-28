@@ -83,6 +83,7 @@
 
 <script>
 import { updateProfile } from '../api/userApi'
+import { updateLocalToken } from '../utils/localAuth'
 import { getNeteaseProfile, clearNeteaseLogin } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
 
@@ -140,6 +141,10 @@ export default {
         const res = await updateProfile(data)
         
         if (res.data.code === 200) {
+          // 改密码后服务端会让旧 token 全部失效，并给当前会话换发新 token
+          if (res.data.data && res.data.data.token) {
+            updateLocalToken(res.data.data.token)
+          }
           this.success = '更新成功'
           this.currentPassword = ''
           this.newPassword = ''
