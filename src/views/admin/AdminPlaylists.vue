@@ -1,19 +1,18 @@
 <template>
   <div class="admin-playlists">
-    <div class="page-header">
-      <h1 class="page-title">歌单管理</h1>
-    </div>
-
-    <div class="toolbar">
-      <IconField>
-        <InputIcon class="pi pi-search" />
-        <InputText
-          v-model="search"
-          placeholder="搜索歌单名"
-          @keyup.enter="loadPlaylists(1)"
-        />
-      </IconField>
-      <Button label="搜索" severity="secondary" @click="loadPlaylists(1)" />
+    <div class="adm-page-head">
+      <h1 class="adm-page-title">歌单</h1>
+      <div class="head-tools">
+        <IconField>
+          <InputIcon class="pi pi-search" />
+          <InputText
+            v-model="search"
+            placeholder="搜索歌单名"
+            aria-label="搜索歌单名"
+            @keyup.enter="loadPlaylists(1)"
+          />
+        </IconField>
+      </div>
     </div>
 
     <DataTable
@@ -26,44 +25,46 @@
       :first="(page - 1) * pageSize"
       @page="onPage"
       dataKey="id"
-      class="playlists-table"
+      class="adm-card adm-table"
     >
-      <template #empty>暂无歌单</template>
+      <template #empty><span class="adm-muted">{{ search ? '没有匹配的歌单' : '还没有歌单' }}</span></template>
 
-      <Column field="id" header="ID" style="width: 70px" />
-      <Column field="name" header="歌单名">
+      <Column field="id" header="ID" style="width: 64px">
+        <template #body="{ data }"><span class="adm-mono adm-muted">{{ data.id }}</span></template>
+      </Column>
+      <Column field="name" header="歌单">
         <template #body="{ data }">
-          <span class="playlist-cell">
-            <img v-if="data.cover" :src="data.cover" class="playlist-cover" alt="" />
-            <span v-else class="playlist-cover playlist-cover-empty"><i class="pi pi-image"></i></span>
-            {{ data.name }}
+          <span class="name-cell">
+            <img v-if="coverOf(data.cover)" :src="coverOf(data.cover)" class="cover" alt="" loading="lazy" referrerpolicy="no-referrer" />
+            <span v-else class="cover cover-empty"></span>
+            <span class="name-text">{{ data.name }}</span>
           </span>
         </template>
       </Column>
-      <Column field="owner" header="创建者" style="width: 140px" />
-      <Column field="song_count" header="歌曲数" style="width: 100px">
-        <template #body="{ data }">
-          <Tag :value="String(data.song_count)" severity="info" />
-        </template>
+      <Column field="owner" header="创建者" style="width: 140px">
+        <template #body="{ data }"><span class="adm-muted">{{ data.owner }}</span></template>
       </Column>
-      <Column field="created_at" header="创建时间" style="width: 170px">
-        <template #body="{ data }">{{ formatDate(data.created_at) }}</template>
+      <Column field="song_count" header="歌曲" headerClass="adm-num" bodyClass="adm-num" style="width: 80px" />
+      <Column field="created_at" header="创建时间" style="width: 140px">
+        <template #body="{ data }"><span class="adm-mono adm-muted">{{ formatDate(data.created_at) }}</span></template>
       </Column>
-      <Column header="操作" style="width: 170px">
+      <Column header="" bodyClass="adm-num" style="width: 104px">
         <template #body="{ data }">
           <Button
             icon="pi pi-eye"
             severity="secondary"
             text
-            rounded
+            size="small"
+            :aria-label="`查看 ${data.name} 的歌曲`"
             v-tooltip.top="'查看歌曲'"
             @click="openDetail(data)"
           />
           <Button
             icon="pi pi-trash"
-            severity="danger"
+            severity="secondary"
             text
-            rounded
+            size="small"
+            :aria-label="`删除歌单 ${data.name}`"
             v-tooltip.top="'删除歌单'"
             @click="confirmDeletePlaylist(data)"
           />
@@ -75,29 +76,47 @@
     <Dialog
       v-model:visible="detailDialog"
       modal
-      :header="detail ? `${detail.name}（${detail.owner}）` : '歌单详情'"
-      :style="{ width: '640px', maxWidth: '95vw' }"
+      :style="{ width: '680px', maxWidth: '95vw' }"
       :draggable="false"
     >
-      <DataTable :value="detail?.songs || []" :loading="detailLoading" scrollable scrollHeight="420px" dataKey="id">
-        <template #empty>歌单为空</template>
+      <template #header>
+        <span class="detail-head">
+          <span class="detail-title">{{ detail ? detail.name : '歌单详情' }}</span>
+          <span v-if="detail" class="adm-muted">{{ detail.owner }} · {{ (detail.songs || []).length }} 首</span>
+        </span>
+      </template>
+      <DataTable
+        :value="detail?.songs || []"
+        :loading="detailLoading"
+        scrollable
+        scrollHeight="440px"
+        dataKey="id"
+        class="adm-table detail-table"
+      >
+        <template #empty><span class="adm-muted">歌单是空的</span></template>
         <Column field="song_name" header="歌曲">
           <template #body="{ data }">
-            <span class="playlist-cell">
-              <img v-if="data.cover" :src="data.cover" class="playlist-cover" alt="" />
-              {{ data.song_name || data.song_id }}
+            <span class="name-cell">
+              <img v-if="coverOf(data.cover)" :src="coverOf(data.cover)" class="cover" alt="" loading="lazy" referrerpolicy="no-referrer" />
+              <span v-else class="cover cover-empty"></span>
+              <span class="name-text">{{ data.song_name || data.song_id }}</span>
             </span>
           </template>
         </Column>
-        <Column field="artist" header="歌手" style="width: 140px" />
-        <Column field="album" header="专辑" style="width: 140px" />
-        <Column header="" style="width: 60px">
+        <Column field="artist" header="歌手" style="width: 140px">
+          <template #body="{ data }"><span class="adm-muted">{{ data.artist }}</span></template>
+        </Column>
+        <Column field="album" header="专辑" style="width: 140px">
+          <template #body="{ data }"><span class="adm-muted">{{ data.album }}</span></template>
+        </Column>
+        <Column header="" bodyClass="adm-num" style="width: 56px">
           <template #body="{ data }">
             <Button
               icon="pi pi-times"
-              severity="danger"
+              severity="secondary"
               text
-              rounded
+              size="small"
+              :aria-label="`从歌单移除 ${data.song_name || data.song_id}`"
               v-tooltip.top="'移除歌曲'"
               @click="confirmRemoveSong(data)"
             />
@@ -116,9 +135,9 @@ import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import Tooltip from 'primevue/tooltip'
+import { safeNeteaseThumb } from '../../utils/imgThumb'
 import { getAdminPlaylists, getAdminPlaylistDetail, deleteAdminPlaylist, removeAdminPlaylistSong } from '../../api/adminApi'
 
 export default {
@@ -130,7 +149,6 @@ export default {
     InputIcon,
     DataTable,
     Column,
-    Tag,
     Dialog
   },
   directives: {
@@ -150,12 +168,25 @@ export default {
       detailLoading: false
     }
   },
+  watch: {
+    // 输入即搜，停顿 300ms 再请求
+    search() {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = setTimeout(() => this.loadPlaylists(1), 300)
+    }
+  },
   created() {
     this.loadPlaylists()
   },
+  beforeUnmount() {
+    clearTimeout(this.searchTimer)
+  },
   methods: {
     formatDate(d) {
-      return dayjs(d).format('YYYY-MM-DD HH:mm')
+      return dayjs(d).format('YYYY-MM-DD')
+    },
+    coverOf(url) {
+      return safeNeteaseThumb(url, 80)
     },
     async loadPlaylists(page) {
       if (page) this.page = page
@@ -203,7 +234,7 @@ export default {
         header: '删除歌单',
         icon: 'pi pi-exclamation-triangle',
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
-        acceptProps: { label: '删除', severity: 'danger' },
+        acceptProps: { label: '删除' },
         accept: async () => {
           try {
             await deleteAdminPlaylist(playlist.id)
@@ -223,7 +254,7 @@ export default {
         header: '移除歌曲',
         icon: 'pi pi-exclamation-triangle',
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
-        acceptProps: { label: '移除', severity: 'danger' },
+        acceptProps: { label: '移除' },
         accept: async () => {
           try {
             await removeAdminPlaylistSong(this.detail.id, song.song_id)
@@ -244,51 +275,72 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.page-header {
+.admin-playlists {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1200px;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
+.head-tools :deep(.p-inputtext) {
+  width: 240px;
 }
 
-.toolbar {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.playlists-table {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--p-content-border-color);
-}
-
-.playlist-cell {
+.name-cell {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-weight: 500;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.playlist-cover {
-  width: 34px;
-  height: 34px;
+.name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover {
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   object-fit: cover;
   flex-shrink: 0;
 }
 
-.playlist-cover-empty {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--p-content-hover-background);
-  color: var(--p-text-muted-color);
+.cover-empty {
+  background: var(--adm-raised);
+  box-shadow: inset 0 0 0 1px var(--adm-hair);
+}
+
+.detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.detail-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--adm-ink-1);
+}
+
+.detail-table {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--adm-hair);
+}
+
+@media (max-width: 768px) {
+  .head-tools {
+    width: 100%;
+
+    :deep(.p-iconfield),
+    :deep(.p-inputtext) {
+      width: 100%;
+    }
+  }
 }
 </style>

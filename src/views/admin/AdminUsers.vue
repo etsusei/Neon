@@ -1,20 +1,19 @@
 <template>
   <div class="admin-users">
-    <div class="page-header">
-      <h1 class="page-title">用户管理</h1>
-      <Button label="新建用户" icon="pi pi-plus" @click="openCreateDialog" />
-    </div>
-
-    <div class="toolbar">
-      <IconField>
-        <InputIcon class="pi pi-search" />
-        <InputText
-          v-model="search"
-          placeholder="搜索用户名"
-          @keyup.enter="loadUsers(1)"
-        />
-      </IconField>
-      <Button label="搜索" severity="secondary" @click="loadUsers(1)" />
+    <div class="adm-page-head">
+      <h1 class="adm-page-title">用户</h1>
+      <div class="head-tools">
+        <IconField>
+          <InputIcon class="pi pi-search" />
+          <InputText
+            v-model="search"
+            placeholder="搜索用户名"
+            aria-label="搜索用户名"
+            @keyup.enter="loadUsers(1)"
+          />
+        </IconField>
+        <Button label="新建用户" icon="pi pi-plus" @click="openCreateDialog" />
+      </div>
     </div>
 
     <DataTable
@@ -27,52 +26,51 @@
       :first="(page - 1) * pageSize"
       @page="onPage"
       dataKey="id"
-      class="users-table"
+      class="adm-card adm-table"
     >
-      <template #empty>暂无用户</template>
+      <template #empty><span class="adm-muted">{{ search ? '没有匹配的用户' : '还没有用户' }}</span></template>
 
-      <Column field="id" header="ID" style="width: 70px" />
+      <Column field="id" header="ID" style="width: 64px">
+        <template #body="{ data }"><span class="adm-mono adm-muted">{{ data.id }}</span></template>
+      </Column>
       <Column field="username" header="用户名">
         <template #body="{ data }">
-          <span class="username-cell">
-            {{ data.username }}
-            <Tag v-if="data.id === currentUserId" value="我" severity="success" />
-          </span>
+          {{ data.username }}<span v-if="data.id === currentUserId" class="adm-muted">（你）</span>
         </template>
       </Column>
-      <Column field="is_admin" header="管理员" style="width: 110px">
+      <Column field="is_admin" header="管理员" style="width: 96px">
         <template #body="{ data }">
           <ToggleSwitch
             :modelValue="data.is_admin"
+            :disabled="data.id === currentUserId"
+            :aria-label="`${data.username} 是否为管理员`"
             @update:modelValue="toggleAdmin(data, $event)"
           />
         </template>
       </Column>
-      <Column field="playlist_count" header="歌单数" style="width: 100px">
-        <template #body="{ data }">
-          <Tag :value="String(data.playlist_count)" severity="info" />
-        </template>
+      <Column field="playlist_count" header="歌单" headerClass="adm-num" bodyClass="adm-num" style="width: 80px" />
+      <Column field="created_at" header="注册时间" style="width: 140px">
+        <template #body="{ data }"><span class="adm-mono adm-muted">{{ formatDate(data.created_at) }}</span></template>
       </Column>
-      <Column field="created_at" header="注册时间" style="width: 170px">
-        <template #body="{ data }">{{ formatDate(data.created_at) }}</template>
-      </Column>
-      <Column header="操作" style="width: 170px">
+      <Column header="" bodyClass="adm-num" style="width: 104px">
         <template #body="{ data }">
           <Button
             icon="pi pi-key"
             severity="secondary"
             text
-            rounded
+            size="small"
+            :aria-label="`重置 ${data.username} 的密码`"
             v-tooltip.top="'重置密码'"
             @click="openResetDialog(data)"
           />
           <Button
             icon="pi pi-trash"
-            severity="danger"
+            severity="secondary"
             text
-            rounded
+            size="small"
             :disabled="data.id === currentUserId || data.is_admin"
-            v-tooltip.top="data.is_admin ? '请先解除管理员权限再删除' : '删除用户'"
+            :aria-label="`删除 ${data.username}`"
+            v-tooltip.top="data.is_admin ? '请先取消管理员再删除' : '删除用户'"
             @click="confirmDelete(data)"
           />
         </template>
@@ -84,24 +82,28 @@
       v-model:visible="createDialog"
       modal
       header="新建用户"
-      :style="{ width: '380px' }"
+      :style="{ width: '400px' }"
       :draggable="false"
     >
-      <form @submit.prevent="handleCreate" class="dialog-form">
-        <div class="dialog-field">
-          <label>用户名</label>
-          <InputText v-model="createForm.username" maxlength="50" fluid autofocus />
+      <form @submit.prevent="handleCreate" class="adm-form">
+        <div class="adm-field">
+          <label for="create-username">用户名</label>
+          <InputText id="create-username" v-model="createForm.username" maxlength="50" fluid autofocus />
         </div>
-        <div class="dialog-field">
-          <label>密码（至少6位）</label>
-          <Password v-model="createForm.password" :feedback="false" toggle-mask fluid />
+        <div class="adm-field">
+          <label for="create-password">密码</label>
+          <Password inputId="create-password" v-model="createForm.password" :feedback="false" toggle-mask fluid />
+          <span class="adm-hint">至少 6 位</span>
         </div>
-        <div class="dialog-field-inline">
-          <label>设为管理员</label>
-          <ToggleSwitch v-model="createForm.is_admin" />
+        <div class="adm-inline">
+          <label for="create-admin">设为管理员<span class="adm-hint" style="display:block">可以管理所有用户和歌单</span></label>
+          <ToggleSwitch inputId="create-admin" v-model="createForm.is_admin" />
         </div>
         <Message v-if="createError" severity="error" :closable="false">{{ createError }}</Message>
-        <Button type="submit" label="创建" icon="pi pi-check" :loading="createLoading" fluid />
+        <div class="adm-actions">
+          <Button type="button" label="取消" severity="secondary" outlined @click="createDialog = false" />
+          <Button type="submit" label="创建" :loading="createLoading" />
+        </div>
       </form>
     </Dialog>
 
@@ -109,17 +111,21 @@
     <Dialog
       v-model:visible="resetDialog"
       modal
-      :header="`重置密码：${resetTarget?.username || ''}`"
-      :style="{ width: '380px' }"
+      :header="`重置 ${resetTarget?.username || ''} 的密码`"
+      :style="{ width: '400px' }"
       :draggable="false"
     >
-      <form @submit.prevent="handleReset" class="dialog-form">
-        <div class="dialog-field">
-          <label>新密码（至少6位）</label>
-          <Password v-model="resetPassword" :feedback="false" toggle-mask fluid autofocus />
+      <form @submit.prevent="handleReset" class="adm-form">
+        <div class="adm-field">
+          <label for="reset-password">新密码</label>
+          <Password inputId="reset-password" v-model="resetPassword" :feedback="false" toggle-mask fluid autofocus />
+          <span class="adm-hint">至少 6 位。重置后该用户所有已登录的设备都需要重新登录</span>
         </div>
         <Message v-if="resetError" severity="error" :closable="false">{{ resetError }}</Message>
-        <Button type="submit" label="确认重置" icon="pi pi-check" :loading="resetLoading" fluid />
+        <div class="adm-actions">
+          <Button type="button" label="取消" severity="secondary" outlined @click="resetDialog = false" />
+          <Button type="submit" label="重置密码" :loading="resetLoading" />
+        </div>
       </form>
     </Dialog>
   </div>
@@ -133,7 +139,6 @@ import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import Dialog from 'primevue/dialog'
 import Password from 'primevue/password'
@@ -150,7 +155,6 @@ export default {
     InputIcon,
     DataTable,
     Column,
-    Tag,
     ToggleSwitch,
     Dialog,
     Password,
@@ -189,12 +193,22 @@ export default {
       }
     }
   },
+  watch: {
+    // 输入即搜，停顿 300ms 再请求
+    search() {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = setTimeout(() => this.loadUsers(1), 300)
+    }
+  },
   created() {
     this.loadUsers()
   },
+  beforeUnmount() {
+    clearTimeout(this.searchTimer)
+  },
   methods: {
     formatDate(d) {
-      return dayjs(d).format('YYYY-MM-DD HH:mm')
+      return dayjs(d).format('YYYY-MM-DD')
     },
     async loadUsers(page) {
       if (page) this.page = page
@@ -292,7 +306,7 @@ export default {
         header: '删除用户',
         icon: 'pi pi-exclamation-triangle',
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
-        acceptProps: { label: '删除', severity: 'danger' },
+        acceptProps: { label: '删除' },
         accept: async () => {
           try {
             await deleteAdminUser(user.id)
@@ -314,64 +328,34 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.page-header {
+.admin-users {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1200px;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
-
-.toolbar {
+.head-tools {
   display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.users-table {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--p-content-border-color);
-}
-
-.username-cell {
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-weight: 500;
-}
 
-.dialog-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-top: 4px;
-}
-
-.dialog-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  label {
-    font-size: 13px;
-    font-weight: 600;
+  :deep(.p-inputtext) {
+    width: 240px;
   }
 }
 
-.dialog-field-inline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+@media (max-width: 768px) {
+  .head-tools {
+    width: 100%;
 
-  label {
-    font-size: 13px;
-    font-weight: 600;
+    :deep(.p-iconfield) {
+      flex: 1;
+    }
+
+    :deep(.p-inputtext) {
+      width: 100%;
+    }
   }
 }
 </style>

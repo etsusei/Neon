@@ -14,3 +14,20 @@ export function thumb(url, size = 200) {
   const sep = secure.includes('?') ? '&' : '?'
   return `${secure}${sep}param=${size}y${size}`
 }
+
+/**
+ * 只认网易云图片 CDN 的缩略图：用于管理后台渲染用户提交的封面。
+ * 歌单/歌曲的 cover 字段由用户写入、服务端不校验，直接放进 <img src>
+ * 会让管理员浏览器去请求任意外部地址（泄露 IP/UA/访问时间），所以非网易云域名一律不渲染。
+ */
+export function safeNeteaseThumb(url, size = 80) {
+  if (!url || typeof url !== 'string') return ''
+  let parsed
+  try {
+    parsed = new URL(url.replace(/^http:\/\//, 'https://'))
+  } catch (e) {
+    return ''
+  }
+  if (parsed.protocol !== 'https:' || !/(^|\.)music\.126\.net$/.test(parsed.hostname)) return ''
+  return thumb(parsed.href, size)
+}

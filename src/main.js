@@ -32,7 +32,7 @@ import { liquidGlassDirective } from './utils/liquidGlass'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
-import Aura from '@primeuix/themes/aura'
+import AdminPreset from './theme/adminPreset'
 import 'primeicons/primeicons.css'
 
 createApp(App)
@@ -40,7 +40,7 @@ createApp(App)
   .use(store)
   .use(PrimeVue, {
     theme: {
-      preset: Aura,
+      preset: AdminPreset,
       options: {
         // 深色模式由 html 元素上的 .admin-dark class 控制（见 AdminLayout）
         darkModeSelector: '.admin-dark'
