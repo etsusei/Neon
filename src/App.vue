@@ -36,6 +36,7 @@ import AppBackgroundLayer from "./components/AppBackgroundLayer.vue";
 import AppMainLayout from "./components/AppMainLayout.vue";
 import LyricDisplay from "./components/LyricDisplay.vue";
 import { refreshLocalSession } from './api/http';
+import { getLocalTokenState } from './utils/localAuth';
 
 const AUTH_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
@@ -60,6 +61,15 @@ export default {
       return this.$store.state.playback.coverImage;
     },
     isStandalonePage() {
+      // 首次导航还没完成时 $route 是空的初始路由（path 为 /、没有 name），
+      // 直接判断会先渲染一下播放器主布局，再被守卫跳去登录页。
+      // 这段时间按地址栏和本地登录态预判，守卫完成后再以真实路由为准。
+      if (!this.$route.matched.length) {
+        const path = window.location.pathname;
+        if (path.startsWith('/login') || path.startsWith('/admin')) return true;
+        const hasSession = getLocalTokenState().status === 'valid' || !!localStorage.getItem('netease_cookie');
+        return !hasSession;
+      }
       // 登录页和管理后台不使用播放器主布局
       return this.$route.name === 'Login' || this.$route.path.startsWith('/admin');
     },
