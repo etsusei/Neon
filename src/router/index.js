@@ -1,4 +1,4 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message'
 import {
   refreshLocalSession,
@@ -87,11 +87,19 @@ const routes = [
         component: () => import('../views/admin/AdminPlaylists.vue')
       }
     ]
-  }
+  },
+  // 不存在的路径回首页，而不是空白页
+  { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
 
+// 以前用 hash 路由（ne0n.me/#/playlist/1）。老链接、收藏夹进来时，
+// 在路由初始化前换成同样的普通路径，避免落到首页。
+if (window.location.hash.startsWith('#/')) {
+  window.history.replaceState(window.history.state, '', window.location.hash.slice(1))
+}
+
 const router = createRouter({
-  history: createWebHashHistory(process.env.BASE_URL),
+  history: createWebHistory(process.env.BASE_URL),
   routes
 })
 

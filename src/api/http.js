@@ -7,7 +7,7 @@ import {
 
 const normalizeBaseUrl = (url) => url.endsWith('/') ? url : `${url}/`
 
-export const baseUrl = normalizeBaseUrl(process.env.VUE_APP_API_BASE_URL || 'https://neon.zeabur.app/')
+export const baseUrl = normalizeBaseUrl(process.env.VUE_APP_API_BASE_URL || 'https://api.ne0n.me/')
 
 export const apiClient = axios.create({
   baseURL: baseUrl,
