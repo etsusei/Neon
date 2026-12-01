@@ -37,8 +37,9 @@ body.dark-mode-active {
   }
   
   /* Ensure active link icon is dark (contrast against white background) */
-  .app-sidebar-link.router-link-active i,
-  a.router-link-active .app-sidebar-link i {
+  .app-sidebar-link.router-link-exact-active i,
+  .app-sidebar-link.is-active i,
+  a.router-link-exact-active .app-sidebar-link i {
     color: #171717 !important;
   }
   

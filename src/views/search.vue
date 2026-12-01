@@ -1,9 +1,10 @@
 <template>
   <div class="search-warpper">
     <!-- 页内搜索框：移动端顶部搜索被隐藏后由此承担搜索入口 -->
-    <!-- 页内搜索框：只在手机上显示（≤520px 顶部搜索被隐藏，这里是唯一入口）；桌面用顶部那个 -->
+    <!-- 页内搜索框：桌面（顶栏已去掉，入口是侧栏的放大镜）和手机上显示；保留顶栏的平板竖屏宽度用顶栏那个 -->
     <div class="page-search-container">
       <input
+        ref="searchInput"
         class="page-search-input"
         v-model="localKeyword"
         type="search"
@@ -122,6 +123,14 @@ export default {
       }
     },
     methods:{
+      // 从侧栏 / 底部导航进来时没有关键词：直接聚焦输入框，可以马上打字
+      focusIfEmpty() {
+        if (this.activeKeyword) return;
+        this.$nextTick(() => {
+          const el = this.$refs.searchInput;
+          if (el && el.offsetParent !== null) el.focus();
+        });
+      },
       onSearch() {
         const kw = this.localKeyword.trim();
         if (!kw) return;
@@ -284,6 +293,7 @@ export default {
         handler(newKeyword, oldKeyword) {
           if (newKeyword && newKeyword !== oldKeyword) {
             this.localKeyword = newKeyword.trim();
+            this.focusIfEmpty();
             this.getSongs();
             this.getAlbums();
             this.getArtists();
@@ -294,6 +304,7 @@ export default {
       }
     },
     mounted(){
+      this.focusIfEmpty();
       this.getSongs();
       this.getAlbums();
       this.getArtists();
@@ -314,7 +325,7 @@ export default {
 }
 
 .page-search-container {
-  display: none;
+  display: flex;
   align-items: center;
   flex-shrink: 0;
   width: 100%;
@@ -332,9 +343,10 @@ export default {
   }
 }
 
-@media screen and (max-width: 520px) {
+@media screen and (min-width: 521px) and (max-width: 768px),
+  screen and (min-width: 768px) and (max-width: 1024px) and (orientation: portrait) {
   .page-search-container {
-    display: flex;
+    display: none;
   }
 }
 

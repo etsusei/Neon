@@ -272,10 +272,63 @@ body {
       color: var(--link-color-active);
     }
 
-    &.router-link-active.router-link-exact-active {
+    &.router-link-active.router-link-exact-active,
+    &.is-active {
       background-color: var(--link-color-active-bg);
       color: var(--link-color-active);
     }
+  }
+}
+
+/* 主界面挂载时（AppMainLayout 给 html 加 app-shell）：根元素锁死，不滚动、不回弹 */
+html.app-shell,
+html.app-shell body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* 侧栏里的按钮（深色模式开关）：去掉按钮默认样式，和链接图标一致 */
+.app-sidebar .sidebar-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 侧栏底部的头像（进设置） */
+.app-sidebar .sidebar-avatar {
+  img {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+  }
+
+  /* 当前在设置页：头像外圈一层高亮，而不是整块填色盖住头像 */
+  &.router-link-exact-active {
+    background-color: transparent;
+    box-shadow: 0 0 0 2px var(--link-color-active-bg);
+  }
+}
+
+/* 有侧栏的宽度（桌面、iPad 横屏）：顶栏整条去掉，搜索 / 深色模式 / 头像都在侧栏里，面板顶到上方。
+   没有侧栏的平板竖屏宽度仍保留顶栏作为入口；手机用底部导航 */
+@media screen and (min-width: 769px) and (orientation: landscape), screen and (min-width: 1025px) {
+  .app-header {
+    display: none;
+  }
+
+  .app-content {
+    padding-top: 24px;
+  }
+
+  .app-sidebar {
+    padding: 12px 16px 0;
   }
 }
 a.router-link-active.router-link-exact-active {
@@ -284,12 +337,19 @@ a.router-link-active.router-link-exact-active {
       color: var(--link-color-active);
   }
 }
+/* 返回键占满侧栏中间剩下的高度：上面让给主页 / 搜索 / 收藏，下面让给深色模式和头像 */
 .back-warpper {
   width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
+  margin: 8px 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
+
+  .liquid-back {
+    height: 100%;
+  }
 }
 
 /* Liquid glass back button styles */

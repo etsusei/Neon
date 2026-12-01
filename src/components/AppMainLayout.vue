@@ -68,24 +68,42 @@
         pointerEvents: (isImmersiveMode || isPlayerExpanded) ? 'none' : 'auto'
       }"
     >
+      <!-- 侧栏：主页 / 搜索 / 收藏，中间是返回键，底部是深色模式和头像（设置）。
+           有侧栏的宽度下顶栏整条隐藏（见 layout.scss），这些入口都在这里 -->
       <div class="app-sidebar">
-        <router-link :to="{ name: 'Home' }">
-          <p class="app-sidebar-link">
-            <i class="fa fa-home" style="font-size: 24px"></i>
-          </p>
+        <router-link :to="{ name: 'Home' }" class="app-sidebar-link" title="主页">
+          <i class="fa fa-home" style="font-size: 24px"></i>
         </router-link>
-        <router-link :to="{ name: 'MyPlaylists' }" class="app-sidebar-link">
+        <router-link
+          :to="{ name: 'Search', params: { keyword: ' ' } }"
+          class="app-sidebar-link"
+          :class="{ 'is-active': $route.name === 'Search' }"
+          title="搜索"
+        >
+          <i class="fa fa-search" style="font-size: 22px"></i>
+        </router-link>
+        <router-link :to="{ name: 'MyPlaylists' }" class="app-sidebar-link" title="我的歌单">
           <i class="fa fa-heart" style="font-size: 24px"></i>
         </router-link>
         <div class="back-warpper">
-          <div class="back-warpper">
-            <liquid-card class="liquid-back" @click="safeGoBack" :hover-effect="true">
-              <div class="liquid-back-content">
-                <i class="fa fa-angle-left"></i>
-              </div>
-            </liquid-card>
-          </div>
+          <liquid-card class="liquid-back" @click="safeGoBack" :hover-effect="true">
+            <div class="liquid-back-content">
+              <i class="fa fa-angle-left"></i>
+            </div>
+          </liquid-card>
         </div>
+        <button type="button" class="app-sidebar-link sidebar-btn" @click="$emit('toggle-dark-mode')" :title="isDarkMode ? '切换到浅色模式' : '切换到深色模式'">
+          <i class="fa" :class="isDarkMode ? 'fa-sun-o' : 'fa-moon-o'" style="font-size: 21px"></i>
+        </button>
+        <router-link :to="{ name: 'Settings' }" class="app-sidebar-link sidebar-avatar" title="设置">
+          <img
+            src="https://img0.baidu.com/it/u=3522288622,363838562&fm=253&fmt=auto&app=138&f=JPEG?w=537&h=269"
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+            alt="设置"
+          />
+        </router-link>
       </div>
 
       <div class="projects-section">
@@ -173,6 +191,14 @@ export default {
     isPlayerExpanded() {
       return this.$store.state.isPlayerExpanded;
     }
+  },
+  // 主界面是固定的应用壳：根元素不允许滚动、也不要弹性回弹（Mac 触控板往下拉时整页内容会被拉动，
+  // 而背景层是固定定位不动，画在背景里的面板玻璃就会和面板错位露馅）。滚动只发生在面板内部
+  mounted() {
+    document.documentElement.classList.add('app-shell');
+  },
+  beforeUnmount() {
+    document.documentElement.classList.remove('app-shell');
   },
   methods: {
     searchClick() {
