@@ -42,7 +42,7 @@ a {
   --text-secondary: #666;
 }
 
-/* 歌曲权益标记：VIP 徽标 + 不可播灰显（listRow/listSearch/trending/albumRow 共用） */
+/* 歌曲权益标记：VIP 徽标 + 不可播灰显（SongTable 共用，封面灰度在组件内） */
 .vip-badge {
   display: inline-block;
   margin-left: 6px;
@@ -59,15 +59,6 @@ a {
 
 .track-unavailable {
   opacity: 0.45;
-
-  .list-album-img,
-  .list-songname,
-  .list-albuminfo,
-  .list-artist,
-  .album-index,
-  .album-songname {
-    filter: grayscale(1);
-  }
 }
 
 /* iOS PWA（从主屏启动的 standalone 模式）：

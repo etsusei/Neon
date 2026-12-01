@@ -1,71 +1,68 @@
 <template>
   <div class="search-warpper">
     <!-- 页内搜索框：移动端顶部搜索被隐藏后由此承担搜索入口 -->
+    <!-- 页内搜索框：只在手机上显示（≤520px 顶部搜索被隐藏，这里是唯一入口）；桌面用顶部那个 -->
     <div class="page-search-container">
-      <liquid-card border-radius="20px">
-        <div class="page-search-inner">
-          <input
-            class="page-search-input"
-            v-model="localKeyword"
-            type="text"
-            placeholder="Search songs, albums, artists..."
-            @keyup.enter="onSearch"
-          />
-          <svg
-            @click="onSearch"
-            xmlns="http://www.w3.org/2000/svg"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            class="feather feather-search"
-            viewBox="0 0 24 24"
-            style="cursor: pointer; margin-right: 12px;"
-          >
-            <circle cx="11" cy="11" r="8"></circle>
-            <path d="M21 21l-4.35-4.35"></path>
-          </svg>
-        </div>
-      </liquid-card>
+      <input
+        class="page-search-input"
+        v-model="localKeyword"
+        type="search"
+        enterkeyhint="search"
+        placeholder="Search songs, albums, artists..."
+        aria-label="搜索"
+        @keyup.enter="onSearch"
+      />
+      <button type="button" class="page-search-btn" aria-label="搜索" @click="onSearch">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="M21 21l-4.35-4.35"></path>
+        </svg>
+      </button>
     </div>
 
-    <el-tabs type="border-card">
-      <el-tab-pane label="Song">
-        <list-search 
-          :result="songResult" 
-          :loading="songLoading"
-          :hasMore="songHasMore"
-          @load-more="loadMoreSongs"
-        />
-      </el-tab-pane>
-      <el-tab-pane label="Album">
-        <search-album 
-          :result="albumResult" 
-          :loading="albumLoading"
-          :hasMore="albumHasMore"
-          @load-more="loadMoreAlbums"
-        />
-      </el-tab-pane>
-      <el-tab-pane label="Artist">
-        <search-artist 
-          :result="artistResult" 
-          :loading="artistLoading"
-          :hasMore="artistHasMore"
-          @load-more="loadMoreArtists"
-        />
-      </el-tab-pane>
-      <el-tab-pane label="List">
-        <search-list 
-          :result="listResult"
-          :loading="listLoading"
-          :hasMore="listHasMore"
-          @load-more="loadMoreLists"
-        />
-      </el-tab-pane>
-    </el-tabs>
+    <!-- 分段切换：和设置页等处共用 .neon-seg，四个结果页都保持挂载，切换不丢滚动位置 -->
+    <div class="search-tabs neon-seg" role="tablist" aria-label="搜索结果类型">
+      <button
+        v-for="tab in tabs"
+        :key="tab.key"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.key ? 'true' : 'false'"
+        :class="{ active: activeTab === tab.key }"
+        @click="activeTab = tab.key"
+      >{{ tab.label }}</button>
+    </div>
+
+    <div class="search-panes">
+      <list-search
+        v-show="activeTab === 'song'"
+        :result="songResult"
+        :loading="songLoading"
+        :hasMore="songHasMore"
+        @load-more="loadMoreSongs"
+      />
+      <search-album
+        v-show="activeTab === 'album'"
+        :result="albumResult"
+        :loading="albumLoading"
+        :hasMore="albumHasMore"
+        @load-more="loadMoreAlbums"
+      />
+      <search-artist
+        v-show="activeTab === 'artist'"
+        :result="artistResult"
+        :loading="artistLoading"
+        :hasMore="artistHasMore"
+        @load-more="loadMoreArtists"
+      />
+      <search-list
+        v-show="activeTab === 'list'"
+        :result="listResult"
+        :loading="listLoading"
+        :hasMore="listHasMore"
+        @load-more="loadMoreLists"
+      />
+    </div>
   </div>
 </template>
 
@@ -74,7 +71,6 @@ import listSearch from "../components/listSearch.vue"
 import searchAlbum from "../components/searchAlbum.vue"
 import searchArtist from "../components/searchArtist.vue"
 import searchList from "../components/searchList.vue"
-import LiquidCard from "../components/LiquidCard.vue"
 import {searchSongs,searchAlbums,searchArtists,searchLists,getSongsDetailBatch} from "../api/neteaseApi"
 
 const PAGE_SIZE = 20;
@@ -85,12 +81,18 @@ export default {
         searchAlbum,
         searchArtist,
         searchList,
-        LiquidCard
     },
     props:['keyword'],
     data(){
       return{
         localKeyword: (this.keyword || '').trim(),
+        activeTab: 'song',
+        tabs: [
+          { key: 'song', label: 'Song' },
+          { key: 'album', label: 'Album' },
+          { key: 'artist', label: 'Artist' },
+          { key: 'list', label: 'List' }
+        ],
         // Song
         songResult: [],
         songOffset: 0,
@@ -300,7 +302,7 @@ export default {
 };
 </script>
 
-<style lang="scss">
+<style lang="scss" scoped>
 .search-warpper{
   width: 100%;
   max-width: 1480px;
@@ -308,82 +310,110 @@ export default {
   display: flex;
   flex-direction: column;
   border-radius: 32px;
+  text-align: left;
 }
 
 .page-search-container {
+  display: none;
+  align-items: center;
+  flex-shrink: 0;
   width: 100%;
   height: 44px;
-  margin-bottom: 20px;
-  flex-shrink: 0;
+  margin-bottom: 16px;
+  padding-left: 18px;
+  border-radius: 22px;
+  background: var(--glass-l2);
+  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 var(--glass-l2-hi);
+  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+
+  &:focus-within {
+    background: var(--glass-l2-hover);
+    box-shadow: inset 0 0 0 1px var(--ink-3), inset 0 1px 0 var(--glass-l2-hi);
+  }
 }
 
-.page-search-inner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  height: 100%;
-  padding-left: 16px;
+@media screen and (max-width: 520px) {
+  .page-search-container {
+    display: flex;
+  }
 }
 
 .page-search-input {
-  border: none;
   flex: 1;
-  outline: none;
+  min-width: 0;
   height: 100%;
-  font-size: 16px;
-  background-color: transparent;
-  color: var(--main-color, #333);
-
-  &::placeholder {
-    color: var(--main-color, #333);
-    opacity: 0.6;
-  }
-}
-
-.dark-mode .page-search-input {
-  color: #fff;
-  &::placeholder {
-    color: #fff;
-  }
-}
-.el-tabs--border-card {
-  background: none;
   border: none;
-  box-shadow: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink-1);
+  -webkit-appearance: none;
+  appearance: none;
+
+  &::placeholder {
+    color: var(--ink-3);
+  }
+
+  &::-webkit-search-cancel-button {
+    display: none;
+  }
 }
-div#pane-1 {
+
+.page-search-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+
+  &:hover {
+    background: var(--glass-l2);
+    color: var(--ink-1);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ink-1);
+    outline-offset: 1px;
+  }
+}
+
+.search-tabs {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+/* 结果区占满卡片剩余高度，各结果页在自己内部滚动 */
+.search-panes {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  margin: auto 0;
+  flex-direction: column;
+
+  > * {
+    flex: 1;
+    min-height: 0;
+  }
 }
-div#pane-2 {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  margin: auto 0;
-}
-div#pane-3 {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  margin: auto 0;
-}
-.el-tabs--border-card>.el-tabs__header {
-    background-color: rgba(255,255,255,0.5);
-    border-bottom: none;
-    margin: 0;
-    border-radius: 0 0 10px 10px;
-}
-.el-tabs--border-card>.el-tabs__header .el-tabs__item.is-active {
-    color:none;
-    background-color: #00000012;
-    border-radius: 0 0 10px 10px;
-     border-right-color: none; 
-    border-left-color:none 
+</style>
+
+<style lang="scss">
+/* 搜索页自己管理滚动：页面容器撑满卡片剩余高度，结果列表在内部滚动并在卡片底边淡出 */
+.projects-section-pages:has(> .search-warpper) {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: 0;
+  align-items: stretch;
 }
 </style>

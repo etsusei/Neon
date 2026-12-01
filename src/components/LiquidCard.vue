@@ -1,6 +1,6 @@
 <template>
-  <div class="liquid-card" :class="customClass" :style="containerStyle" @click="$emit('click', $event)">
-    <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion }"></div>
+  <div class="liquid-card" :class="[customClass, { 'liquid-card--open-bottom': openBottom }]" :style="containerStyle" @click="$emit('click', $event)">
+    <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion, open: openEdges }"></div>
     <div class="liquid-card-tint" :class="{ 'liquid-card-tint--custom': tintOpacity !== undefined }" :style="tintStyle"></div>
     <div class="liquid-card-shine" :style="shineStyle"></div>
     <div class="liquid-card-content">
@@ -44,9 +44,17 @@ export default {
     overflowVisible: {
       type: Boolean,
       default: false
+    },
+    // 贴着屏幕边的边（如 'bottom'）：折射/缘光不在这条边上生成，高光描边也去掉
+    openEdges: {
+      type: String,
+      default: ''
     }
   },
   computed: {
+    openBottom() {
+      return this.openEdges.split(/[\s,]+/).includes('bottom');
+    },
     containerStyle() {
       return {
         borderRadius: this.borderRadius,
@@ -129,6 +137,13 @@ export default {
   box-shadow:
     inset 2px 2px 1px 0 var(--glass-l1-shine),
     inset -1px -1px 1px 1px var(--glass-l1-shine);
+}
+
+/* 底边贴屏幕：只保留左上和右侧的高光，不画底边那条线 */
+.liquid-card--open-bottom > .liquid-card-shine {
+  box-shadow:
+    inset 2px 2px 1px 0 var(--glass-l1-shine),
+    inset -1px 0 1px 0 var(--glass-l1-shine);
 }
 
 /* Content Layer (The actual content) */

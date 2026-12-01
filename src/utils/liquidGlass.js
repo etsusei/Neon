@@ -11,6 +11,8 @@
  * 用法：
  *   1. 指令（推荐）：<div class="glass-effect-layer" v-liquid-glass></div>
  *   2. 手动：const detach = attachLiquidGlass(el, { radius: 20 })
+ *   贴着屏幕边的面板（如底部播放器）传 open: 'bottom'：那条边视为延伸到屏幕外，
+ *   不生成折射带、圆角和缘光，看起来是从边上长出来的，而不是悬浮的圆角块。
  *
  * 默认光学参数来自 liquid3 试验台的人工调参结果。
  */
@@ -63,10 +65,21 @@ function buildMagnitudeLUT(opts) {
   return lut
 }
 
-// 圆角矩形 SDF
-function makeSDF(w, h, r) {
-  const cx = w / 2, cy = h / 2
-  const hw = w / 2, hh = h / 2
+// 开放边：把形状朝该方向延伸到可见区域之外，那条边和它两端的圆角就不会出现在贴图里
+const EDGES = ['top', 'right', 'bottom', 'left']
+function parseOpen(open) {
+  const list = Array.isArray(open) ? open : String(open || '').split(/[\s,]+/)
+  return EDGES.filter(e => list.includes(e))
+}
+
+// 圆角矩形 SDF；open 里的边向外延伸 ext(px)
+function makeSDF(w, h, r, open = [], ext = 0) {
+  const x0 = open.includes('left') ? -ext : 0
+  const x1 = w + (open.includes('right') ? ext : 0)
+  const y0 = open.includes('top') ? -ext : 0
+  const y1 = h + (open.includes('bottom') ? ext : 0)
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  const hw = (x1 - x0) / 2, hh = (y1 - y0) / 2
   const rr = Math.min(r, hw, hh)
   return (px, py) => {
     const qx = Math.abs(px - cx) - (hw - rr)
@@ -81,7 +94,10 @@ function makeSDF(w, h, r) {
 // 大面板的生成成本从 ~70 万像素降到 ~20 万以内
 const MAP_MAX_DIM = 480
 
-function renderDisplacementMap(w, h, r, opts) {
+// 延伸量要盖过 bezel 和圆角，开放边附近才完全没有边缘效果
+const openExtent = (r, opts) => opts.bezelWidth + r + 2
+
+function renderDisplacementMap(w, h, r, opts, open) {
   const q = Math.min(1, MAP_MAX_DIM / Math.max(w, h))
   const mw = Math.max(2, Math.round(w * q))
   const mh = Math.max(2, Math.round(h * q))
@@ -90,7 +106,7 @@ function renderDisplacementMap(w, h, r, opts) {
   let maxMag = 0
   for (let i = 0; i < LUT_SIZE; i++) maxMag = Math.max(maxMag, Math.abs(lut[i]))
   maxMag = maxMag || 1
-  const sdf = makeSDF(mw, mh, r * q)
+  const sdf = makeSDF(mw, mh, r * q, open, openExtent(r, opts) * q)
   const sign = opts.invert ? -1 : 1
   const bezel = opts.bezelWidth * q
 
@@ -128,8 +144,8 @@ function renderDisplacementMap(w, h, r, opts) {
 }
 
 // 高光贴图（边缘 rim light）
-function renderSpecularMap(w, h, r, opts) {
-  const sdf = makeSDF(w, h, r)
+function renderSpecularMap(w, h, r, opts, open) {
+  const sdf = makeSDF(w, h, r, open, openExtent(r, opts))
   const { bezelWidth: bezel, specWidth, specStrength, lightAngle, dualRim } = opts
   const la = (lightAngle * Math.PI) / 180
   const lx = Math.cos(la), ly = Math.sin(la)
@@ -204,8 +220,8 @@ const CHANNEL_MATRIX = {
 // 大面板上色差本来就几乎不可见，小弹窗/按钮保留完整效果
 const CA_AREA_LIMIT = 200000 // px²
 
-function buildFilter(id, w, h, r, opts) {
-  const { url: mapUrl, maxMag } = renderDisplacementMap(w, h, r, opts)
+function buildFilter(id, w, h, r, opts, open) {
+  const { url: mapUrl, maxMag } = renderDisplacementMap(w, h, r, opts, open)
   const scalePx = maxMag * opts.strength
   const ca = w * h > CA_AREA_LIMIT ? 0 : opts.chromaticAberration
 
@@ -242,22 +258,22 @@ function buildFilter(id, w, h, r, opts) {
 }
 
 // 全部实例共用 DEFAULTS 时缓存键只含几何量；传了自定义光学参数就并进键里
-function cacheKey(w, h, r, opts) {
+function cacheKey(w, h, r, opts, open) {
   const custom = opts === DEFAULTS ? '' : JSON.stringify(opts)
-  return `${w}|${h}|${r}|${custom}`
+  return `${w}|${h}|${r}|${open.join(',')}|${custom}`
 }
 
-function acquireFilter(w, h, r, opts) {
+function acquireFilter(w, h, r, opts, open) {
   ensureDefs()
-  const key = cacheKey(w, h, r, opts)
+  const key = cacheKey(w, h, r, opts, open)
   let entry = filterCache.get(key)
   if (!entry) {
     const id = `lqg-${++uidCounter}`
     entry = {
       id,
       refs: 0,
-      el: buildFilter(id, w, h, r, opts),
-      specUrl: renderSpecularMap(w, h, r, opts),
+      el: buildFilter(id, w, h, r, opts, open),
+      specUrl: renderSpecularMap(w, h, r, opts, open),
       key,
     }
     defsEl.appendChild(entry.el)
@@ -293,9 +309,11 @@ function readRadius(el) {
 // ============ 对外 API ============
 export function attachLiquidGlass(el, options = {}) {
   if (!isLiquidGlassSupported()) return () => {}
-  const opts = Object.keys(options).filter(k => k !== 'radius' && k !== 'disabled').length
-    ? { ...DEFAULTS, ...options }
-    : DEFAULTS
+  // radius / disabled / open 是几何与开关，不属于光学参数
+  const { radius, open: openOption, ...rest } = options
+  const optical = Object.keys(rest).filter(k => k !== 'disabled')
+  const opts = optical.length ? { ...DEFAULTS, ...Object.fromEntries(optical.map(k => [k, rest[k]])) } : DEFAULTS
+  const open = parseOpen(openOption)
 
   let currentKey = null
   let timer = null
@@ -304,10 +322,10 @@ export function attachLiquidGlass(el, options = {}) {
     const w = Math.round(el.clientWidth)
     const h = Math.round(el.clientHeight)
     if (!w || !h) return
-    const r = Math.round(options.radius != null ? options.radius : readRadius(el))
-    const key = cacheKey(w, h, r, opts)
+    const r = Math.round(radius != null ? radius : readRadius(el))
+    const key = cacheKey(w, h, r, opts, open)
     if (key === currentKey) return
-    const entry = acquireFilter(w, h, r, opts)
+    const entry = acquireFilter(w, h, r, opts, open)
     if (currentKey) releaseFilter(currentKey)
     currentKey = key
     el.style.backdropFilter = `url(#${entry.id})`
@@ -335,7 +353,7 @@ export function attachLiquidGlass(el, options = {}) {
   }
 }
 
-// Vue 指令：v-liquid-glass / v-liquid-glass="{ radius: 20, disabled: false }"
+// Vue 指令：v-liquid-glass / v-liquid-glass="{ radius: 20, disabled: false, open: 'bottom' }"
 export const liquidGlassDirective = {
   mounted(el, binding) {
     const opts = binding.value || {}

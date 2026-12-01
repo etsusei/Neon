@@ -12,11 +12,16 @@
       />
     </div>
 
-    <new-bg-alternative
+    <!-- 播放背景：默认流动封面，设置里可切回经典色块；换样式时 key 变化，旧的整个卸载释放 WebGL -->
+    <component
+      :is="musicBackgroundComponent"
+      :key="bgStyle"
       ref="musicBackground"
       v-show="!isDarkMode || isPlayerExpanded"
       :visible="showMusicBackground"
       :cover-image="coverImage"
+      @ready="applyBackgroundState"
+      @palette-ready="musicPaletteReady = true"
       :style="{
         opacity: showMusicBackground ? 1 : 0,
         transition: 'opacity 0.8s ease-in-out'
@@ -33,9 +38,11 @@ export default {
   name: 'AppBackgroundLayer',
   components: {
     BackgroundAnimation,
-    // 异步加载：NewBgAlternative 依赖 three.js(~600KB)，同步引入会把它打进首屏主包。
-    // 背景是纯装饰，让首屏先渲染内容，three 从独立 chunk 后到。
-    NewBgAlternative: defineAsyncComponent(() => import('./NewBgAlternative.vue'))
+    // 都异步加载：背景是纯装饰，让首屏先渲染内容。
+    // 经典色块（NewBgAlternative）依赖 three.js(~600KB)，只有在设置里选了它才会加载。
+    CoverFlowBackground: defineAsyncComponent(() => import('./CoverFlowBackground.vue')),
+    // 命名分包 bg-classic，并在 vue.config.js 里排除出 prefetch：默认样式下连下载都不会发生
+    NewBgAlternative: defineAsyncComponent(() => import(/* webpackChunkName: "bg-classic" */ './NewBgAlternative.vue'))
   },
   props: {
     isPlaying: {
@@ -57,12 +64,29 @@ export default {
   },
   data() {
     return {
-      renderSwitchTimer: null
+      renderSwitchTimer: null,
+      // 播放背景第一次拿到封面色板之前不切过去，否则会先闪一下默认色
+      musicPaletteReady: false,
+      // 背景是否算「暗」：带回差，避免亮度在阈值附近时界面字色来回跳
+      musicBgIsDark: false
     };
   },
   computed: {
+    musicBgLuminance() {
+      return this.$store.state.musicBgLuminance;
+    },
+    // 浅色模式下播放背景正在显示、而且画面偏暗：界面换浅色字（body.ui-on-dark-bg，见 liquid-glass.scss）
+    uiOnDarkBg() {
+      return !this.isDarkMode && this.showMusicBackground && this.musicBgIsDark;
+    },
+    bgStyle() {
+      return this.$store.state.bgStyle;
+    },
+    musicBackgroundComponent() {
+      return this.bgStyle === 'classic' ? 'NewBgAlternative' : 'CoverFlowBackground';
+    },
     showMusicBackground() {
-      return Boolean(this.coverImage) && (this.isPlaying || this.isPlayerExpanded);
+      return Boolean(this.coverImage) && this.musicPaletteReady && (this.isPlaying || this.isPlayerExpanded);
     }
   },
   watch: {
@@ -71,6 +95,27 @@ export default {
     },
     isPlayerExpanded() {
       this.scheduleBackgroundSwitch();
+    },
+    musicPaletteReady() {
+      this.scheduleBackgroundSwitch();
+    },
+    bgStyle() {
+      // 新组件要重新取色，拿到之前先显示空闲背景
+      this.musicPaletteReady = false;
+    },
+    musicBgLuminance: {
+      handler(lum) {
+        if (lum === null || lum === undefined) return;
+        if (this.musicBgIsDark && lum > 0.5) this.musicBgIsDark = false;
+        else if (!this.musicBgIsDark && lum < 0.42) this.musicBgIsDark = true;
+      },
+      immediate: true
+    },
+    uiOnDarkBg: {
+      handler(on) {
+        document.body.classList.toggle('ui-on-dark-bg', on);
+      },
+      immediate: true
     },
     isDarkMode() {
       this.applyBackgroundState();
@@ -81,6 +126,7 @@ export default {
     this.applyBackgroundState();
   },
   beforeUnmount() {
+    document.body.classList.remove('ui-on-dark-bg');
     if (this.renderSwitchTimer) {
       clearTimeout(this.renderSwitchTimer);
     }

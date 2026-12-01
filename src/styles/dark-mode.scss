@@ -65,21 +65,9 @@ body.dark-mode-active {
     color: rgba(255, 255, 255, 0.5) !important;
   }
   
-  /* Music Player Overrides */
-  .musicplayer .track-control {
-    background-color: #171717 !important;
-    transition: background-color 0.5s ease;
-  }
-  
+  /* Music Player Overrides：控制区、进度、音量的颜色由 MusicPlayer.vue 里的墨色 token 负责 */
   .musicplayer .album-right_name,
   .musicplayer .album-right_info,
-  .musicplayer .track-control_icon,
-  .musicplayer .track-control_icon i,
-  .musicplayer .track-control_iconPlay i,
-  .musicplayer .progress_time,
-  .musicplayer .progress_duration,
-  .musicplayer .volume-control_speaker i,
-  .musicplayer .playlist-btn i,
   /* Add global icon overrides */
   .fa-plus,
   .fa-download,
@@ -99,47 +87,12 @@ body.dark-mode-active {
   .neon-btn i {
     color: inherit !important;
   }
-  
-  /* Volume Bar bg */
-  .musicplayer .volume-control_bar .bar {
-    background: rgba(255,255,255,0.2) !important;
-  }
-  
-  /* Element Tabs Overrides for Dark Mode */
-  .el-tabs__nav-scroll {
-    background-color: transparent !important;
-  }
-  .el-tabs__header {
-    border-bottom: none !important;
-    background-color: transparent !important;
-  }
-  .el-tabs--border-card {
-    background: transparent !important;
-    border: none !important;
-  }
-  .el-tabs__item {
-    color: var(--text-primary) !important;
-    transition: color 0.3s ease;
-  }
-  .el-tabs__item.is-active {
-    color: #fff !important;
-    font-weight: bold;
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    border-right-color: transparent !important;
-    border-left-color: transparent !important;
-  }
-  .el-tabs__nav-wrap::after {
-    background-color: transparent !important;
-  }
 }
 
 /* 移动端列表分隔线：浅色分隔线在深色模式下改用白色低透明度 */
 @media screen and (max-width: 520px) {
   body.dark-mode-active {
-    .listRow,
-    .albumRow,
-    .cover-warpper,
-    .song-item {
+    .cover-warpper {
       border-bottom-color: rgba(255, 255, 255, 0.08) !important;
     }
   }

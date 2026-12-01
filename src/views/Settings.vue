@@ -54,7 +54,7 @@
       </div>
     </div>
 
-    <!-- 外观：深色模式（移动端顶栏开关被隐藏，这里是手机上的唯一入口） -->
+    <!-- 外观：深色模式（移动端顶栏开关被隐藏，这里是手机上的唯一入口）+ 播放背景样式 -->
     <div class="settings-card-wrapper">
       <div class="settings-card glass-l2">
         <div class="settings-form-content">
@@ -69,6 +69,24 @@
               <i class="fa" :class="isDarkMode ? 'fa-sun-o' : 'fa-moon-o'"></i>
               {{ isDarkMode ? '已开启' : '已关闭' }}
             </button>
+          </div>
+
+          <div class="form-row toggle-row bg-style-row">
+            <div class="row-text">
+              <label id="bg-style-label">播放背景</label>
+              <p class="row-hint">{{ bgStyle === 'flow' ? '用封面本身缓慢流动，随底鼓轻微律动' : '从封面取 6 个主色混合，原来的样式' }}</p>
+            </div>
+            <div class="neon-seg" role="radiogroup" aria-labelledby="bg-style-label">
+              <button
+                v-for="opt in bgStyleOptions"
+                :key="opt.value"
+                type="button"
+                role="radio"
+                :aria-checked="bgStyle === opt.value ? 'true' : 'false'"
+                :class="{ active: bgStyle === opt.value }"
+                @click="setBgStyle(opt.value)"
+              >{{ opt.label }}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -99,12 +117,19 @@ export default {
       error: '',
       success: '',
       neteaseProfile: null,
-      hasLocal: false
+      hasLocal: false,
+      bgStyleOptions: [
+        { value: 'flow', label: '流动封面' },
+        { value: 'classic', label: '经典色块' }
+      ]
     }
   },
   computed: {
     isDarkMode() {
       return this.$store.state.isDarkMode
+    },
+    bgStyle() {
+      return this.$store.state.bgStyle
     }
   },
   methods: {
@@ -113,6 +138,9 @@ export default {
       this.$store.commit('ToggleDarkMode')
       localStorage.setItem('neon_dark_mode', this.isDarkMode ? '1' : '0')
       document.body.classList.toggle('dark-mode-active', this.isDarkMode)
+    },
+    setBgStyle(style) {
+      this.$store.commit('SetBgStyle', style)
     },
     async handleUpdate() {
       this.error = ''
@@ -355,6 +383,28 @@ export default {
     margin-bottom: 0;
     font-size: 14px;
     color: var(--ink-1);
+  }
+}
+
+/* 播放背景：与深色模式同一张卡片，上方加一条分隔 */
+.bg-style-row {
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+
+  .row-text {
+    min-width: 0;
+  }
+
+  .row-hint {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+
+  .neon-seg {
+    flex-shrink: 0;
   }
 }
 

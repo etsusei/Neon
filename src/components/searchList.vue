@@ -74,16 +74,19 @@ export default {
   gap: 20px;
   padding: 20px;
   width: 100%;
-  max-height: 60vh;
+  height: 100%;
+  min-height: 0;
   overflow: hidden auto;
+  /* 底部渐隐，列表在卡片边缘淡出而不是被硬切 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 40px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 40px), transparent 100%);
 }
 .list-search-container::-webkit-scrollbar {
-  width: 8px;
-  border-radius: 10px;
+  width: 4px;
 }
 .list-search-container::-webkit-scrollbar-thumb {
-  border-radius: 10px;
-  background: rgba(121, 121, 121, 0.3);
+  border-radius: 2px;
+  background: var(--hair);
 }
 .list-search-container::-webkit-scrollbar-track {
   border-radius: 10px;
@@ -123,6 +126,7 @@ export default {
   max-width: 175px;
   padding: 8px 0;
   font-size: 14px;
+  color: var(--ink-1);
 }
 /* 加载状态样式 */
 .load-more-section {
@@ -132,7 +136,7 @@ export default {
   width: 100%;
   min-height: 200px;
   padding: 20px;
-  color: #666;
+  color: var(--ink-3);
   grid-column: 1 / -1;
 }
 .loading-spinner {
@@ -141,13 +145,13 @@ export default {
   gap: 8px;
   font-size: 14px;
   i {
-    font-size: 18px;
-    color: rgb(246, 0, 46);
+    font-size: 16px;
+    color: var(--ink-3);
   }
 }
 .load-more-hint {
   font-size: 12px;
-  color: #999;
+  color: var(--ink-3);
 }
 .no-more {
   display: flex;
@@ -155,7 +159,7 @@ export default {
   width: 100%;
   padding: 15px;
   font-size: 12px;
-  color: #999;
+  color: var(--ink-3);
   grid-column: 1 / -1;
 }
 
@@ -178,7 +182,7 @@ export default {
     width: 100%;
     height: auto;
     align-items: center;
-    border-bottom: 0.5px solid rgba(0, 0, 0, 0.05);
+    border-bottom: 0.5px solid var(--hair);
     margin: 0;
     background-color: transparent !important;
   }
@@ -211,7 +215,7 @@ export default {
     text-align: left;
     font-size: 15px;
     font-weight: 500;
-    color: var(--text-primary);
+    color: var(--ink-1);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -15,6 +15,8 @@ export const SetAudioIntensity = "SetAudioIntensity";
 export const ToggleImmersiveMode = "ToggleImmersiveMode";
 export const SetLyricDarkMode = "SetLyricDarkMode";
 export const ToggleDarkMode = "ToggleDarkMode";
+export const SetBgStyle = "SetBgStyle";
+export const SetMusicBgLuminance = "SetMusicBgLuminance";
 export const SetIsPlayerExpanded = "SetIsPlayerExpanded";
 
 // Legacy mutation names kept as aliases during the store naming migration.

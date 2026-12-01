@@ -16,37 +16,20 @@
       </button>
     </div>
 
-    <div class="songs-list" v-if="songs.length > 0">
-      <div 
-        v-for="(song, index) in songs" 
-        :key="song.id" 
-        class="song-item"
-        @click="playSong(index)"
-      >
-        <div class="song-index">{{ index + 1 }}</div>
-        <div class="song-cover" :style="{ backgroundImage: `url(${thumb(song.cover, 100)})` }"></div>
-        <div class="song-info">
-          <div class="song-name">{{ song.song_name }}</div>
-          <div class="song-artist">{{ song.artist }}</div>
-        </div>
-        <div class="song-actions" @click.stop>
-          <i class="fa fa-download" @click="downloadSong(song)"></i>
-          <i class="fa fa-trash" @click="removeSong(song)"></i>
-        </div>
-      </div>
-    </div>
+    <song-table
+      v-if="songs.length > 0"
+      class="songs-list"
+      :songs="rows"
+      removable
+      @play="playSong"
+      @remove="removeSong"
+    />
 
     <div class="empty-state" v-else>
       <i class="fa fa-music"></i>
       <p>歌单还是空的</p>
     </div>
 
-    <!-- 下载音质选择弹窗 -->
-    <download-quality-popup
-      :show="showDownloadPopup"
-      :song="downloadTarget"
-      @close="showDownloadPopup = false"
-    />
   </div>
 </template>
 
@@ -56,21 +39,34 @@ import { mapMutations } from 'vuex'
 import { ElMessage } from 'element-plus/es/components/message'
 import { ElMessageBox } from 'element-plus/es/components/message-box'
 import { thumb } from '../utils/imgThumb'
-import DownloadQualityPopup from '../components/DownloadQualityPopup.vue'
+import SongTable from '../components/SongTable.vue'
+import { toSongRow } from '../utils/songRow'
 
 export default {
   name: 'MyPlaylistDetail',
   props: ['id'],
   components: {
-    DownloadQualityPopup
+    SongTable
   },
   data() {
     return {
       playlist: {},
       songs: [],
-      defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg',
-      showDownloadPopup: false,
-      downloadTarget: null
+      defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg'
+    }
+  },
+  computed: {
+    // 自建歌单的歌曲转成播放器 / SongTable 通用的 al/ar 形状
+    tracks() {
+      return this.songs.map(s => ({
+        id: s.song_id,
+        name: s.song_name,
+        ar: [{ name: s.artist }],
+        al: { name: s.album, picUrl: s.cover }
+      }))
+    },
+    rows() {
+      return this.tracks.map((t, i) => ({ ...toSongRow(t), raw: this.songs[i] }))
     }
   },
   methods: {
@@ -98,28 +94,10 @@ export default {
     },
     playAll() {
       if (this.songs.length === 0) return
-      
-      // 转换格式
-      const tracks = this.songs.map(s => ({
-        id: s.song_id,
-        name: s.song_name,
-        ar: [{ name: s.artist }],
-        al: { name: s.album, picUrl: s.cover }
-      }))
-      
-      this.pushToPlayer(tracks)
-      this.toPlay(0)
-      this.$store.commit('SetSingleTrackPlayback', false)
+      this.playSong(0)
     },
     playSong(index) {
-      const tracks = this.songs.map(s => ({
-        id: s.song_id,
-        name: s.song_name,
-        ar: [{ name: s.artist }],
-        al: { name: s.album, picUrl: s.cover }
-      }))
-      
-      this.pushToPlayer(tracks)
+      this.pushToPlayer(this.tracks)
       this.toPlay(index)
       this.$store.commit('SetSingleTrackPlayback', false)
     },
@@ -143,15 +121,6 @@ export default {
           ElMessage.error('移除失败')
         }
       }
-    },
-    downloadSong(song) {
-      // 打开音质选择弹窗，由弹窗完成资源检查和下载
-      this.downloadTarget = {
-        id: song.song_id,
-        name: song.song_name,
-        artist: song.artist || ''
-      }
-      this.showDownloadPopup = true
     }
   },
   mounted() {
@@ -228,77 +197,13 @@ export default {
 }
 
 .songs-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.song-item {
-  display: flex;
-  align-items: center;
-  padding: 10px;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.2s;
-  
-  &:hover {
-    background: rgba(0, 0, 0, 0.05);
-  }
-}
-
-.song-index {
-  width: 30px;
-  text-align: center;
-  color: #999;
-  font-size: 14px;
-}
-
-.song-cover {
-  width: 45px;
-  height: 45px;
-  border-radius: 8px;
-  background-size: cover;
-  background-position: center;
-  margin-right: 12px;
-}
-
-.song-info {
-  flex: 1;
-}
-
-.song-name {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.song-artist {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-top: 3px;
-}
-
-.song-actions {
-  display: flex;
-  gap: 4px;
-  
-  i {
-    color: var(--ink-3);
-    padding: 8px;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: color 150ms var(--ease), background-color 150ms var(--ease);
-
-    &:hover {
-      color: var(--ink-1);
-      background: var(--glass-l2);
-    }
-  }
+  margin: 0 -12px;
 }
 
 .empty-state {
   text-align: center;
   padding: 60px 20px;
-  color: #999;
+  color: var(--ink-3);
   
   i {
     font-size: 48px;
@@ -362,38 +267,8 @@ export default {
     margin: 0 auto;
   }
 
-  /* Song List Mobile */
-  .song-index {
-    display: none;
-  }
-
-  .song-item {
-    padding: 12px 0;
-    border-bottom: 0.5px solid rgba(0, 0, 0, 0.05);
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .song-cover {
-    width: 50px;
-    height: 50px;
-    border-radius: 8px;
-    margin-right: 14px;
-  }
-
-  .song-info {
-    overflow: hidden;
-  }
-
-  .song-name {
-    font-size: 16px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-  }
-
-  .song-actions {
-    flex-shrink: 0;
+  .songs-list {
+    margin: 0;
   }
 }
 </style>

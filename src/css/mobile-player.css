@@ -476,6 +476,26 @@
     color: inherit !important;
   }
 
+  /* 播放键是不带圆圈的实心图标（PlayerIcon），比原来的圆圈图标收小一些 */
+  .track-control_iconPlay .play-glyph {
+    font-size: 26px;
+  }
+
+  .playerwarper.is-expanded .track-control_iconPlay .play-glyph {
+    font-size: 46px;
+  }
+
+  /* 双三角的上一首/下一首在展开态放大一些，和 46px 的播放键配比更协调 */
+  .playerwarper.is-expanded .track-control_icon.btn-prev,
+  .playerwarper.is-expanded .track-control_icon.btn-next {
+    font-size: 34px !important;
+  }
+
+  .playerwarper.is-expanded .track-control_icon.btn-heart,
+  .playerwarper.is-expanded .track-control_icon.btn-mode {
+    font-size: 22px !important;
+  }
+
   .playerwarper.is-expanded .track-control_icon:active,
   .playerwarper.is-expanded .track-control_iconPlay:active {
     transform: scale(0.9);

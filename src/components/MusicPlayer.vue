@@ -5,13 +5,14 @@
       <div class="collapse-indicator"></div>
     </button>
     <div v-if="isPlayerExpanded" class="expanded-player-title">正在播放</div>
-    <button v-if="isPlayerExpanded" type="button" class="expanded-queue-btn" aria-label="打开播放队列" @click.stop="showPlaylist = true">
-      <i class="fa fa-list"></i>
+    <button v-if="isPlayerExpanded" type="button" class="expanded-queue-btn" aria-label="打开播放队列" @click.stop="openPlaylist(null)">
+      <player-icon name="queue" />
     </button>
 
     <div class="musicplayer" @click="togglePlayer">
       <liquid-card
         border-radius="32px 32px 0 0"
+        open-edges="bottom"
         custom-class="player-liquid-glass"
         :overflow-visible="true"
         :no-distortion="isPlayerExpanded"
@@ -44,13 +45,14 @@
             <player-volume
               :volume-width="volumeWidth"
               @set-volume-percentage="setVolumePercentage"
-              @open-playlist="showPlaylist = true"
+              @open-playlist="openPlaylist"
+              :queue-open="showPlaylist"
             />
           </div>
         </div>
       </liquid-card>
     </div>
-    <playlist-popup :show="showPlaylist" @close="showPlaylist = false" />
+    <playlist-popup :show="showPlaylist" :anchor="playlistAnchor" @close="showPlaylist = false" />
     <!-- 爱心：把当前播放的歌加入歌单 -->
     <add-to-playlist-popup
       :show="showAddToPlaylist"
@@ -60,6 +62,7 @@
   </div>
 </template>
 <script>
+import { markRaw } from "vue";
 import { mapGetters } from "vuex";
 import { mapMutations } from "vuex";
 import { getSongUrl } from "../api/neteaseApi";
@@ -68,9 +71,12 @@ import PlaylistPopup from "./PlaylistPopup.vue";
 import AddToPlaylistPopup from "./AddToPlaylistPopup.vue";
 import LiquidCard from "./LiquidCard.vue";
 import AudioIntensityAnalyzer from "../utils/audioIntensityAnalyzer";
+import KickDetector from "../utils/kickDetector";
+import { resetAudioPulse } from "../utils/audioPulse";
 import PlayerTrackInfo from "./player/PlayerTrackInfo.vue";
 import PlayerControls from "./player/PlayerControls.vue";
 import PlayerVolume from "./player/PlayerVolume.vue";
+import PlayerIcon from "./player/PlayerIcon.vue";
 export default {
   components: {
     PlaylistPopup,
@@ -78,7 +84,8 @@ export default {
     LiquidCard,
     PlayerTrackInfo,
     PlayerControls,
-    PlayerVolume
+    PlayerVolume,
+    PlayerIcon
   },
   data() {
     return {
@@ -95,11 +102,16 @@ export default {
       audioContext: null,
       audioSource: null,
       analyser: null,
+      kickAnalyser: null,
       // Audio visualization
       albumScale: 1.0,
       visualizationFrameId: null,
       audioAnalyzer: new AudioIntensityAnalyzer(),
+      // markRaw：检测器每帧都在改内部数组，不需要响应式
+      kickDetector: markRaw(new KickDetector()),
       showPlaylist: false,
+      // 打开队列的按钮，供弹窗定位；markRaw 避免把 DOM 元素变成响应式代理
+      playlistAnchor: null,
       showAddToPlaylist: false,
       // iOS background playback support
       isIOS: false,
@@ -180,6 +192,10 @@ export default {
   },
   methods: {
     ...mapMutations({ setCurrentTrackIndex: "SetCurrentTrackIndex" }),
+    openPlaylist(anchor) {
+      this.playlistAnchor = anchor ? markRaw(anchor) : null;
+      this.showPlaylist = true;
+    },
     play() {
       if (this.audio.paused) {
         this.audio.play();
@@ -564,6 +580,11 @@ export default {
         this.audioSource = this.audioContext.createMediaElementSource(this.audio);
         this.audioSource.connect(this.analyser);
         this.analyser.connect(this.audioContext.destination);
+        // 底鼓检测专用：并联在同一音源上、不做平滑、频率分辨率更高（约 23Hz/格），不接输出
+        this.kickAnalyser = this.audioContext.createAnalyser();
+        this.kickAnalyser.fftSize = 2048;
+        this.kickAnalyser.smoothingTimeConstant = 0;
+        this.audioSource.connect(this.kickAnalyser);
       }
       
       // Initialize Media Session API.
@@ -580,6 +601,7 @@ export default {
       this.analyser.getByteFrequencyData(dataArray);
       
       const outputIntensity = this.audioAnalyzer.analyzeFrequencyData(dataArray);
+      this.kickDetector.update(this.kickAnalyser, this.audioContext.sampleRate);
       
       // Update album scale
       const minScale = 1.0;
@@ -608,6 +630,8 @@ export default {
         // Reset audio intensity
         this.$store.commit('SetAudioIntensity', 0.0);
         this.audioAnalyzer.reset();
+        this.kickDetector.reset();
+        resetAudioPulse();
       }
     },
     
@@ -998,6 +1022,261 @@ export default {
   margin: auto;
   font-size: 50px;
   color: rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * 桌面播放条（方案 A）：控制区收进同一块玻璃里，不再是凸出来的实色块。
+ * 层级只靠墨色深浅：播放键是最实的一块（--solid），其余图标次要墨色，悬停变正文墨色。
+ * 手机断点（≤520px）有自己的迷你条/展开态样式，这里一律不碰。
+ */
+@media screen and (min-width: 521px) {
+  .playerwarper .musicplayer .player-controls {
+    margin-top: 0;
+    height: 100%;
+    width: clamp(300px, 34vw, 460px);
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .playerwarper .musicplayer .track-control {
+    background: transparent;
+    width: auto;
+    height: 40px;
+    justify-content: center;
+  }
+
+  .playerwarper .musicplayer .track-control_row {
+    width: auto;
+    align-items: center;
+    gap: 20px;
+    margin: 0;
+  }
+
+  /*
+   * 不用实心圆底：播放 / 上一首 / 下一首直接用大号墨色图标，
+   * 收藏和播放模式是次要操作，小一号、浅一档，往两边让开。
+   * 悬停统一垫一层玻璃圆。
+   */
+  .playerwarper .musicplayer .track-control_icon,
+  .playerwarper .musicplayer .track-control_icon:hover,
+  .playerwarper .musicplayer .track-control_iconPlay,
+  .playerwarper .musicplayer .track-control_iconPlay:hover {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-1);
+    transition: color 150ms var(--ease), background-color 150ms var(--ease), transform 150ms var(--ease);
+  }
+
+  .playerwarper .musicplayer .track-control_iconPlay,
+  .playerwarper .musicplayer .track-control_iconPlay:hover {
+    width: 44px;
+    height: 44px;
+    font-size: 28px;
+  }
+
+  .playerwarper .musicplayer .btn-prev,
+  .playerwarper .musicplayer .btn-prev:hover,
+  .playerwarper .musicplayer .btn-next,
+  .playerwarper .musicplayer .btn-next:hover {
+    width: 36px;
+    height: 36px;
+    font-size: 24px;
+  }
+
+  .playerwarper .musicplayer .btn-heart,
+  .playerwarper .musicplayer .btn-heart:hover,
+  .playerwarper .musicplayer .btn-mode,
+  .playerwarper .musicplayer .btn-mode:hover {
+    width: 30px;
+    height: 30px;
+    font-size: 17px;
+  }
+
+  .playerwarper .musicplayer .btn-heart,
+  .playerwarper .musicplayer .btn-mode {
+    color: var(--ink-3);
+  }
+
+  /* 带上 :hover 一起写，避免上面 margin: 0 的悬停规则把间距清掉导致整排跳动 */
+  .playerwarper .musicplayer .track-control_row .btn-heart,
+  .playerwarper .musicplayer .track-control_row .btn-heart:hover {
+    margin: 0 14px 0 0;
+  }
+
+  .playerwarper .musicplayer .track-control_row .btn-mode,
+  .playerwarper .musicplayer .track-control_row .btn-mode:hover {
+    margin: 0 0 0 14px;
+  }
+
+  .playerwarper .musicplayer .btn-heart:hover,
+  .playerwarper .musicplayer .btn-mode:hover,
+  .playerwarper .musicplayer .btn-mode.is-active {
+    color: var(--ink-1);
+  }
+
+  .playerwarper .musicplayer .track-control_icon:hover,
+  .playerwarper .musicplayer .track-control_iconPlay:hover {
+    background-color: var(--glass-l2);
+  }
+
+  .playerwarper .musicplayer .track-control_icon:active,
+  .playerwarper .musicplayer .track-control_iconPlay:active {
+    transform: scale(0.92);
+  }
+
+  .playerwarper .musicplayer .track-control_icon:focus-visible,
+  .playerwarper .musicplayer .track-control_iconPlay:focus-visible,
+  .playerwarper .musicplayer .progress_bar:focus-visible {
+    outline: 2px solid var(--ink-1);
+    outline-offset: 2px;
+  }
+
+  /* 进度：时间 | 进度条 | 总长 排成一行（结构不变，用 grid 重新排位） */
+  .playerwarper .musicplayer .progress {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 10px;
+    padding: 0;
+  }
+
+  .playerwarper .musicplayer .time {
+    display: contents;
+  }
+
+  .playerwarper .musicplayer .progress_time,
+  .playerwarper .musicplayer .progress_duration {
+    grid-row: 1;
+    font-size: 10px;
+    line-height: 1;
+    min-width: 30px;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .playerwarper .musicplayer .progress_time {
+    grid-column: 1;
+    text-align: right;
+  }
+
+  .playerwarper .musicplayer .progress_duration {
+    grid-column: 3;
+    text-align: left;
+  }
+
+  /*
+   * 拖动条（学 Apple Music）：元素本身是一条 18px 高的透明热区，
+   * 看得见的轨道是 ::before 画的细线；鼠标进入整块区域（进度那一行 /
+   * 音量那一组）时轨道从 4px 变成 8px，拖动中保持粗的状态。
+   */
+  .playerwarper .musicplayer .progress_bar,
+  .playerwarper .musicplayer .bar {
+    --track-h: 4px;
+    position: relative;
+    height: 18px;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+    touch-action: none;
+  }
+
+  /* 热区比轨道高，但上下用负边距收回，不把整行撑高 */
+  .playerwarper .musicplayer .progress_bar {
+    grid-row: 1;
+    grid-column: 2;
+    margin: -5px 0;
+  }
+
+  .playerwarper .musicplayer .progress_bar::before,
+  .playerwarper .musicplayer .bar::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: var(--track-h);
+    transform: translateY(-50%);
+    background-color: var(--hair);
+    box-shadow: inset 0 0 0 1px var(--hair);
+    border-radius: 999px;
+    transition: height 160ms var(--ease);
+  }
+
+  .playerwarper .musicplayer .progress_current,
+  .playerwarper .musicplayer .current-volume {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    max-width: 100%;
+    height: var(--track-h);
+    transform: translateY(-50%);
+    background-color: var(--ink-2);
+    border-radius: 999px;
+    transition: height 160ms var(--ease), background-color 160ms var(--ease);
+  }
+
+  .playerwarper .musicplayer .progress:hover .progress_bar,
+  .playerwarper .musicplayer .progress_bar.is-dragging,
+  .playerwarper .musicplayer .progress_bar:focus-visible,
+  .playerwarper .musicplayer .volume-control_row:hover .bar,
+  .playerwarper .musicplayer .bar.is-dragging {
+    --track-h: 8px;
+  }
+
+  .playerwarper .musicplayer .progress:hover .progress_current,
+  .playerwarper .musicplayer .progress_bar.is-dragging .progress_current,
+  .playerwarper .musicplayer .volume-control_row:hover .current-volume,
+  .playerwarper .musicplayer .bar.is-dragging .current-volume {
+    background-color: var(--ink-1);
+  }
+
+  .playerwarper .musicplayer .progress:hover .progress_time,
+  .playerwarper .musicplayer .progress:hover .progress_duration {
+    color: var(--ink-2);
+  }
+
+  /* 右侧音量和播放队列按钮用同一套墨色 */
+  .playerwarper .musicplayer .volume-control_speaker,
+  .playerwarper .musicplayer .playlist-btn {
+    color: var(--ink-2);
+    font-size: 20px;
+    transition: color 150ms var(--ease);
+  }
+
+  /* .bar 是 inline-block，会被行高顶得偏上 3px，这里让它垂直居中 */
+  .playerwarper .musicplayer .volume-control_bar {
+    align-self: center;
+    line-height: 0;
+  }
+
+  /* 不在这里设 display：1366px 以下音量要靠下面那条规则隐藏 */
+  .playerwarper .musicplayer .playlist-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin: auto 0 auto 8px;
+    padding: 0;
+    border-radius: 50%;
+    transition: color 150ms var(--ease), background-color 150ms var(--ease);
+  }
+
+  /* 悬停和队列打开时垫一层玻璃，表示弹窗是从这里出来的 */
+  .playerwarper .musicplayer .playlist-btn:hover,
+  .playerwarper .musicplayer .playlist-btn.is-active {
+    color: var(--ink-1);
+    background-color: var(--glass-l2);
+  }
+
+  .playerwarper .musicplayer .playlist-btn:focus-visible {
+    outline: 2px solid var(--ink-1);
+    outline-offset: 2px;
+  }
 }
 
 // Hide the volume bar on mobile and tablet widths.

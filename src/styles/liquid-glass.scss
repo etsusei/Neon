@@ -59,6 +59,68 @@ body.dark-mode-active {
   --negative: #e5484d;
 }
 
+/* 浅色模式下、播放背景偏暗时（AppBackgroundLayer 给 body 加 ui-on-dark-bg）：
+   只把墨色、面板里的玻璃层、浮层换成暗色那套，L1 面板只略微收淡，
+   不动背景本身——流动封面照样透出来，字改成浅色才看得清。
+   不能直接复用 dark-mode-active：dark-mode.scss 里有纯黑底和不透明面板，会把封面背景盖住。 */
+body.ui-on-dark-bg {
+  --glass-l1: rgba(255, 255, 255, 0.10);
+  --glass-l1-shine: rgba(255, 255, 255, 0.22);
+  --glass-l2: rgba(255, 255, 255, 0.08);
+  --glass-l2-hover: rgba(255, 255, 255, 0.13);
+  --glass-l2-strong: rgba(255, 255, 255, 0.18);
+  --glass-l2-hi: rgba(255, 255, 255, 0.10);
+  --glass-l3: rgba(38, 38, 40, 0.82);
+  --glass-l3-shine: rgba(255, 255, 255, 0.12);
+  --glass-l3-shadow: 0 8px 24px rgba(0, 0, 0, 0.40);
+
+  --ink-1: rgba(255, 255, 255, 0.92);
+  --ink-2: rgba(255, 255, 255, 0.66);
+  --ink-3: rgba(255, 255, 255, 0.46);
+  --hair: rgba(255, 255, 255, 0.12);
+  --solid: rgba(255, 255, 255, 0.90);
+  --on-solid: #111111;
+
+  --positive: #4cc38a;
+  --negative: #e5484d;
+
+  /* 旧代码在用的颜色变量（顶栏、侧边栏、页面标题） */
+  --main-color: #ececec;
+  --secondary-color: #b4b4b4;
+  --link-color: #ececec;
+  --link-color-hover: rgba(255, 255, 255, 0.85);
+  --link-color-active: #171717;
+  --link-color-active-bg: #ececec;
+  --text-primary: #ececec;
+  --text-secondary: #b4b4b4;
+
+  /* 写死颜色、不走变量的几处（深色模式在 dark-mode.scss 里也是逐个覆盖的） */
+  .app-header-left > .fa-music,
+  .feather-search,
+  .dark-mode-toggle,
+  .liquid-back-content,
+  .liquid-back-content i {
+    color: var(--ink-1) !important;
+  }
+
+  .search-input::placeholder {
+    color: var(--ink-3);
+  }
+
+  .no-lyric,
+  .loading i {
+    color: rgba(255, 255, 255, 0.5) !important;
+  }
+
+  /* 右侧歌词面板（沉浸歌词另有自己的深浅判断，不在这里管） */
+  .lyric-container:not(.immersive) {
+    --lyric-text: rgba(255, 255, 255, 0.96);
+    --lyric-muted: rgba(255, 255, 255, 0.4);
+    --lyric-near: rgba(255, 255, 255, 0.66);
+    --lyric-hover: rgba(255, 255, 255, 0.8);
+  }
+}
+
 /* L2：面板里的平涂层 */
 .glass-l2 {
   background: var(--glass-l2);

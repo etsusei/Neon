@@ -35,6 +35,7 @@ export default {
       lastFrame: null,
       thisFrame: null,
       isPaused: false,
+      rafId: null,
       fpsInterval: 1000 / 30, // 限制最大帧率为 30fps
       lastRenderTime: 0,
     };
@@ -149,7 +150,7 @@ export default {
       if (this.isPaused) return;
       
       // 把 requestAnimationFrame 放在前面，确保循环持续运行
-      requestAnimationFrame(this.draw);
+      this.rafId = requestAnimationFrame(this.draw);
       
       const now = Date.now();
       const elapsed = now - (this.lastRenderTime || 0);
@@ -173,6 +174,11 @@ export default {
     },
     pauseRendering() {
       this.isPaused = true;
+      // 取消已排队的下一帧：否则暂停后很快恢复会叠出第二条渲染循环
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
     },
     resumeRendering() {
       if (!this.isPaused) return;
@@ -260,6 +266,7 @@ export default {
     this.draw();
   },
   beforeUnmount() {
+    this.pauseRendering();
     window.removeEventListener("resize", this.onWindowResize);
   }
 };

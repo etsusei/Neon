@@ -90,6 +90,13 @@ const mutations = {
     [types.ToggleDarkMode](state) {
         state.isDarkMode = !state.isDarkMode;
     },
+    [types.SetMusicBgLuminance](state, lum) {
+        state.musicBgLuminance = lum;
+    },
+    [types.SetBgStyle](state, style) {
+        state.bgStyle = style === 'classic' ? 'classic' : 'flow';
+        localStorage.setItem('neon_bg_style', state.bgStyle);
+    },
     [types.SetIsPlayerExpanded](state, isExpanded) {
         state.isPlayerExpanded = isExpanded;
     },

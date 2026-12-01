@@ -27,6 +27,7 @@ function colorFromHex(hex, fallback) {
 
 export default {
   name: 'NewBgAlternative',
+  emits: ['ready', 'palette-ready'],
   props: {
     // Controls fade visibility while play/pause switches backgrounds.
     visible: {
@@ -89,6 +90,9 @@ export default {
       },
 
       colorTransitionSpeed: 0.05,
+      // 是否已经拿到过封面色板；拿到之前父层不显示本背景，避免露出默认的橙红色
+      paletteReady: false,
+      extractToken: 0,
 
       uniforms: {
         uTime: { value: 0 },
@@ -159,6 +163,10 @@ export default {
         this.applySettings();
         this.animate();
         window.addEventListener('resize', this.onResize);
+        // 本组件是异步加载的，父层挂载时的暂停调用会落空；就绪后交给父层重新决定是否渲染
+        this.$emit('ready');
+        // 异步挂载时封面可能早已就位（watch 不会再触发），这里补一次取色
+        if (this.coverImage) this.extractAndApplyColors(this.coverImage);
       }
     });
   },
@@ -438,25 +446,54 @@ export default {
 
     // Cover color extraction.
     extractAndApplyColors(imageUrl) {
+      // 快速切歌时只认最后一次请求，旧封面晚到不能覆盖新色板
+      const token = ++this.extractToken;
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
+        if (token !== this.extractToken) return;
         const colors = extractPaletteFromImage(img);
 
-        // Let the render loop animate into the new palette.
         colors.forEach((color, index) => {
           this.targetColors[`color${index + 1}`] = color;
         });
+
+        // 正在显示时让渲染循环慢慢过渡到新色板（切歌）；
+        // 暂停中或第一次取色时直接到位并补画一帧，免得显示出来时还是停住的旧画面
+        if (this.isPaused || !this.paletteReady) {
+          this.snapColors();
+        }
+        this.markPaletteReady();
 
         // Estimate lyric contrast mode from the extracted palette.
         const avgLuminance = getAverageLuminance(colors);
         const isDarkBackground = avgLuminance < 0.4;
         this.$store.commit('SetLyricDarkMode', isDarkBackground);
+        // 着色器把线性色值直接当 sRGB 输出，再叠了四周压暗，画面亮度约为色板均值的 0.9 倍
+        this.$store.commit('SetMusicBgLuminance', avgLuminance * 0.9);
       };
       img.onerror = (error) => {
+        if (token !== this.extractToken) return;
         console.error('[NewBgAlternative] Failed to load cover image:', error);
+        // 取色失败就用默认色板，不能让播放背景永远不出现
+        this.markPaletteReady();
       };
       img.src = imageUrl;
+    },
+
+    snapColors() {
+      for (let i = 1; i <= 6; i++) {
+        this.uniforms[`uColor${i}`].value.copy(this.targetColors[`color${i}`]);
+      }
+      if (this.renderer && this.scene && this.camera) {
+        this.renderer.render(this.scene, this.camera);
+      }
+    },
+
+    markPaletteReady() {
+      if (this.paletteReady) return;
+      this.paletteReady = true;
+      this.$emit('palette-ready');
     },
 
     // Render controls.

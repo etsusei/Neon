@@ -29,5 +29,15 @@ module.exports = {
             .set('@primeuix/themes', path.resolve(__dirname, 'node_modules/@primeuix/themes/dist'))
             .set('@primeuix/styles', path.resolve(__dirname, 'node_modules/@primeuix/styles/dist'))
             .set('@primeuix/utils', path.resolve(__dirname, 'node_modules/@primeuix/utils/dist'))
+
+        // 经典播放背景（three.js，约 600KB）只有在设置里选了才需要：不参与空闲预取，
+        // 默认用户不会为它花带宽
+        if (config.plugins.has('prefetch')) {
+            config.plugin('prefetch').tap(options => {
+                options[0] = options[0] || {}
+                options[0].fileBlacklist = (options[0].fileBlacklist || [/\.map$/, /hot-update\.js$/]).concat([/bg-classic/])
+                return options
+            })
+        }
     }
 }
