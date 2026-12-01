@@ -154,6 +154,7 @@ import MusicPlayer from './MusicPlayer.vue';
 import LyricDisplay from './LyricDisplay.vue';
 import LiquidCard from './LiquidCard.vue';
 import BottomNav from './BottomNav.vue';
+import { isLiquidGlassSupported } from '../utils/liquidGlass';
 
 export default {
   name: 'AppMainLayout',
@@ -195,7 +196,10 @@ export default {
   // 主界面是固定的应用壳：根元素不允许滚动、也不要弹性回弹（Mac 触控板往下拉时整页内容会被拉动，
   // 而背景层是固定定位不动，画在背景里的面板玻璃就会和面板错位露馅）。滚动只发生在面板内部
   mounted() {
-    document.documentElement.classList.add('app-shell');
+    // 只在合成器可能开启的浏览器（Chromium）上关整页回弹：那里玻璃画在固定的背景画布里，回弹会错位。
+    // iOS/Safari 走 backdrop-filter，回弹不会错位；而且 iOS PWA 冷启动视口算小时要靠划一下（回弹）恢复，
+    // 关掉回弹会让底部黑边一直留着
+    if (isLiquidGlassSupported()) document.documentElement.classList.add('app-shell');
   },
   beforeUnmount() {
     document.documentElement.classList.remove('app-shell');
