@@ -280,11 +280,13 @@ body {
   }
 }
 
-/* 主界面挂载时（AppMainLayout 给 html 加 app-shell）：根元素锁死，不滚动、不回弹 */
+/* 主界面挂载时（AppMainLayout 给 html 加 app-shell）：关掉整页回弹。
+   Mac 触控板回弹会把面板拖走，而玻璃画在固定的背景画布里，会留在原位露馅。
+   只用 overscroll-behavior，不要加 height:100% / overflow:hidden：
+   前者会盖掉 base.scss 里 iOS PWA 的 -webkit-fill-available，后者会让视口裁掉背景向下的出血，
+   冷启动视口算小时底部露出黑边且划不回来 */
 html.app-shell,
 html.app-shell body {
-  height: 100%;
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
