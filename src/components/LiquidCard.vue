@@ -1,7 +1,8 @@
 <template>
   <div class="liquid-card" :class="[customClass, { 'liquid-card--open-bottom': openBottom }]" :style="containerStyle" @click="$emit('click', $event)">
-    <!-- 面板背后只有平滑的背景，色差几乎看不出来，却要把位移算三遍：面板一律关掉（弹窗保留） -->
-    <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion, open: openEdges, chromaticAberration: 0 }"></div>
+    <!-- 玻璃层：由 attachGlass() 挂载。合成器模式下折射画在背景画布里，这里只挂边缘高光；
+         否则挂 backdrop-filter。面板背后只有平滑的背景，色差几乎看不出来却要把位移算三遍，面板一律关掉（弹窗保留） -->
+    <div class="liquid-card-effect" ref="effect" :style="effectStyle"></div>
     <div class="liquid-card-tint" :class="{ 'liquid-card-tint--custom': tintOpacity !== undefined }" :style="tintStyle"></div>
     <div class="liquid-card-shine" :style="shineStyle"></div>
     <div class="liquid-card-content">
@@ -11,7 +12,8 @@
 </template>
 
 <script>
-import { isLiquidGlassSupported } from '../utils/liquidGlass';
+import { attachLiquidGlass, isLiquidGlassSupported } from '../utils/liquidGlass';
+import { glassMode, registerGlassPanel } from '../utils/glassPanels';
 
 export default {
   name: 'LiquidCard',
@@ -53,6 +55,9 @@ export default {
     }
   },
   computed: {
+    compositorMode() {
+      return glassMode.compositor;
+    },
     openBottom() {
       return this.openEdges.split(/[\s,]+/).includes('bottom');
     },
@@ -87,6 +92,36 @@ export default {
       return {
         borderRadius: this.borderRadius
       };
+    }
+  },
+  watch: {
+    compositorMode() {
+      this.attachGlass();
+    },
+    noDistortion() {
+      this.attachGlass();
+    }
+  },
+  mounted() {
+    this.attachGlass();
+  },
+  beforeUnmount() {
+    this.detachGlass();
+  },
+  methods: {
+    attachGlass() {
+      this.detachGlass();
+      if (this.noDistortion) return;
+      const el = this.$refs.effect;
+      const compositor = this.compositorMode;
+      this.detachFx = attachLiquidGlass(el, { open: this.openEdges, chromaticAberration: 0, specularOnly: compositor });
+      if (compositor) this.unregisterPanel = registerGlassPanel(el, { open: this.openEdges });
+    },
+    detachGlass() {
+      if (this.detachFx) this.detachFx();
+      if (this.unregisterPanel) this.unregisterPanel();
+      this.detachFx = null;
+      this.unregisterPanel = null;
     }
   }
 };

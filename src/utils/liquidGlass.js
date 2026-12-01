@@ -333,8 +333,35 @@ function releaseFilter(key) {
   }
 }
 
+// 只要高光贴图（合成器模式：折射画在背景画布里，DOM 上不挂 backdrop-filter）
+const specCache = new Map()
+function acquireSpecular(w, h, r, opts, open) {
+  const key = cacheKey(w, h, r, opts, open)
+  if (!specCache.has(key)) {
+    if (specCache.size > 32) specCache.clear()
+    specCache.set(key, renderSpecularMap(w, h, r, opts, open))
+  }
+  return specCache.get(key)
+}
+
+/**
+ * 给背景合成器（utils/glassCompositor.js）用的光学参数：与滤镜同一套公式。
+ * SVG 位移：偏移 = scale * (通道值 - 0.5)，通道值 = (128 + 归一化位移 * 127) / 255，
+ * 所以 CSS 像素偏移 = 归一化位移 * maxMag * strength * 127/255。
+ */
+export function getGlassOptics(overrides = {}) {
+  const opts = { ...DEFAULTS, ...overrides }
+  const lut = buildMagnitudeLUT(opts)
+  let maxMag = 0
+  for (let i = 0; i < LUT_SIZE; i++) maxMag = Math.max(maxMag, Math.abs(lut[i]))
+  maxMag = maxMag || 1
+  const lutNorm = new Float32Array(LUT_SIZE)
+  for (let i = 0; i < LUT_SIZE; i++) lutNorm[i] = lut[i] / maxMag
+  return { opts, lutNorm, offsetScale: maxMag * opts.strength * (127 / 255), openExtent: r => openExtent(r, opts) }
+}
+
 // 解析元素圆角：自身没有就取父元素（effect 层通常 inset:0 贴在圆角容器里）
-function readRadius(el) {
+export function readRadius(el) {
   for (const target of [el, el.parentElement]) {
     if (!target) continue
     const raw = getComputedStyle(target).borderTopLeftRadius
@@ -350,7 +377,7 @@ function readRadius(el) {
 export function attachLiquidGlass(el, options = {}) {
   if (!isLiquidGlassSupported()) return () => {}
   // radius / disabled / open 是几何与开关，不属于光学参数
-  const { radius, open: openOption, ...rest } = options
+  const { radius, open: openOption, specularOnly, ...rest } = options
   const optical = Object.keys(rest).filter(k => k !== 'disabled')
   const opts = optical.length ? { ...DEFAULTS, ...Object.fromEntries(optical.map(k => [k, rest[k]])) } : DEFAULTS
   const open = parseOpen(openOption)
@@ -365,6 +392,14 @@ export function attachLiquidGlass(el, options = {}) {
     const r = Math.round(radius != null ? radius : readRadius(el))
     const key = cacheKey(w, h, r, opts, open)
     if (key === currentKey) return
+    if (specularOnly) {
+      currentKey = key
+      el.style.backdropFilter = ''
+      el.style.webkitBackdropFilter = ''
+      el.style.backgroundImage = `url(${acquireSpecular(w, h, r, opts, open)})`
+      el.style.backgroundSize = '100% 100%'
+      return
+    }
     const entry = acquireFilter(w, h, r, opts, open)
     if (currentKey) releaseFilter(currentKey)
     currentKey = key
@@ -386,10 +421,11 @@ export function attachLiquidGlass(el, options = {}) {
   return () => {
     ro.disconnect()
     clearTimeout(timer)
-    if (currentKey) {
-      releaseFilter(currentKey)
-      currentKey = null
-    }
+    if (currentKey && !specularOnly) releaseFilter(currentKey)
+    currentKey = null
+    el.style.backdropFilter = ''
+    el.style.webkitBackdropFilter = ''
+    el.style.backgroundImage = ''
   }
 }
 

@@ -6,6 +6,7 @@
 
 <script>
 import { kickEnvelope } from '../utils/audioPulse';
+import GlassCompositor from '../utils/glassCompositor';
 
 /*
  * 播放背景（默认）：直接用封面当贴图流动，接口与 NewBgAlternative 一致。
@@ -24,6 +25,21 @@ const TUNING = {
   luminanceCap: 0.9,
   kickEdge: 0.4
 };
+// 待机（mode="spectral"）：不用封面，五个色块按冷夜的结构配色（深底、深浅不同的同色、一块相近色、淡色亮点），
+// 基础色相随时间沿光谱走一圈，各块之间差一点色相（= 时间差）。用 OKLCH 计算，任何色相下明暗一致。
+// 参数来自 2026-12 待机背景对照页。
+const SPECTRAL = {
+  period: 60,      // 色相走完一圈的秒数
+  hueStep: 8,      // 相邻色块的色相差（度）
+  // 鲜艳度不固定：在 chromaMin–chromaMax 之间随时间来回游走（周期与色相错开，组合起来几乎不重复），
+  // 各色块的游走也依次错开一点
+  chromaMin: 1.0,
+  chromaMax: 2.0,
+  chromaPeriod: 41,
+  grad: 0.12,      // 块内沿色相的渐变
+  lift: 0.3,       // 小亮点在当前色上的提亮
+  startHue: 0.65   // 起始色相（0–1，0.65 ≈ 蓝）
+};
 const DOWNSCALE = 4;
 const FRAME_INTERVAL = 1000 / 30;
 const CROSSFADE_MS = 1500;
@@ -33,6 +49,7 @@ const VERT = `attribute vec2 position; varying vec2 vUv;
 void main() { vUv = position * 0.5 + 0.5; gl_Position = vec4(position, 0.0, 1.0); }`;
 
 const FRAG = `precision highp float;
+// 封面模式：uTex / uPrev 是新旧两张封面；光谱模式（SPECTRAL）：uTex / uPrev 是两张色块遮罩
 uniform sampler2D uTex;
 uniform sampler2D uPrev;
 uniform float uMix;
@@ -71,10 +88,61 @@ float snoise(vec2 v) {
 
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 
+#ifdef SPECTRAL
+uniform float uHue;
+uniform float uHueStep;
+uniform float uChromaMid;
+uniform float uChromaAmp;
+uniform float uChromaPhase;
+uniform float uGrad;
+uniform float uLift;
+
+// OKLCH → sRGB（感知均匀：走到任何色相，画面明暗都一致）
+vec3 oklch(float L, float C, float h) {
+  float a = C * cos(h), b = C * sin(h);
+  float l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  float m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  float s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  float l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+  vec3 lin = vec3(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                 -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                 -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+  lin = clamp(lin, 0.0, 1.0);
+  return mix(lin * 12.92, 1.055 * pow(lin, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lin));
+}
+// 冷夜的结构：k = 0 铺底 / 1 大色块 / 2 中色块（相近色）/ 3 斜带 / 4 亮点
+vec3 spectral(float k, float g) {
+  float L, C, off;
+  if (k < 0.5)      { L = 0.20; C = 0.035; off = 0.0; }
+  else if (k < 1.5) { L = 0.30; C = 0.065; off = 1.0; }
+  else if (k < 2.5) { L = 0.38; C = 0.045; off = -2.0; }
+  else if (k < 3.5) { L = 0.56; C = 0.105; off = 0.5; }
+  else              { L = 0.80; C = 0.070; off = -1.0; }
+  float h = 6.2831853 * (uHue + g) + radians(uHueStep) * off;
+  float chroma = uChromaMid + uChromaAmp * sin(uChromaPhase - k * 0.5);
+  return oklch(L, C * chroma, h);
+}
+// 按遮罩把五个色块的颜色依次盖上去（边缘混合的是两个真实颜色，不会冒出中间色）
+vec3 sampleAt(sampler2D tex, vec2 uv) {
+  vec3 m = texture2D(uTex, uv).rgb;
+  float spot = texture2D(uPrev, uv).r;
+  float g = uGrad * 0.25 * (uv.x - uv.y);
+  vec3 col = spectral(0.0, g);
+  col = mix(col, spectral(1.0, g), m.r);
+  col = mix(col, spectral(2.0, g), m.g);
+  col = mix(col, spectral(3.0, g), m.b);
+  vec3 sc = spectral(4.0, g);
+  sc += (1.0 - sc) * uLift;
+  return mix(col, sc, spot);
+}
+#else
+vec3 sampleAt(sampler2D tex, vec2 uv) { return texture2D(tex, uv).rgb; }
+#endif
+
 vec3 field(sampler2D tex, vec2 w, float t) {
-  vec3 c1 = texture2D(tex, rot(w * 0.62, t * 0.9) + 0.5).rgb;
-  vec3 c2 = texture2D(tex, rot(w * 0.85 + vec2(0.18, -0.12), -t * 1.3 + 1.7) + 0.5).rgb;
-  vec3 c3 = texture2D(tex, rot(w * 0.48 + vec2(-0.14, 0.2), t * 0.6 + 3.1) + 0.5).rgb;
+  vec3 c1 = sampleAt(tex, rot(w * 0.62, t * 0.9) + 0.5);
+  vec3 c2 = sampleAt(tex, rot(w * 0.85 + vec2(0.18, -0.12), -t * 1.3 + 1.7) + 0.5);
+  vec3 c3 = sampleAt(tex, rot(w * 0.48 + vec2(-0.14, 0.2), t * 0.6 + 3.1) + 0.5);
   // 底鼓：色块之间的过渡带短暂变窄，边缘变清晰
   float e = 0.26 * uEdge;
   float n1 = 0.5 + 0.5 * snoise(w * 0.9 + vec2(t * 0.7, -t * 0.5) + 11.0);
@@ -114,9 +182,13 @@ export default {
   name: 'CoverFlowBackground',
   props: {
     visible: { type: Boolean, default: false },
-    coverImage: { type: String, default: '' }
+    coverImage: { type: String, default: '' },
+    // 合成器模式：面板的玻璃效果画在这块画布里（见 utils/glassCompositor.js）
+    glassCompositor: { type: Boolean, default: false },
+    // cover：播放背景，用封面；spectral：待机背景，光谱单色系（见 SPECTRAL）
+    mode: { type: String, default: 'cover' }
   },
-  emits: ['ready', 'palette-ready'],
+  emits: ['ready', 'palette-ready', 'glass-failed', 'luminance'],
   data() {
     return {
       // 是否已拿到过第一张封面；之前父层不显示本背景
@@ -142,10 +214,25 @@ export default {
     this.extractToken = 0;
     this.lyricDark = null;
     this.reportedLum = null;
+    this.compositor = null;
+    this.buffer = null;
+    this.positionLoc = 0;
+    this.sceneW = 1;
+    this.sceneH = 1;
+    this.spectralClock = 0;   // 待机：只在渲染时累计的秒数，驱动色相和鲜艳度游走
+  },
+  computed: {
+    isSpectral() {
+      return this.mode === 'spectral';
+    }
   },
   watch: {
     coverImage(newCover, oldCover) {
-      if (newCover && newCover !== oldCover) this.loadCover(newCover);
+      if (!this.isSpectral && newCover && newCover !== oldCover) this.loadCover(newCover);
+    },
+    glassCompositor() {
+      this.setupCompositor();
+      this.onResize();
     }
   },
   mounted() {
@@ -157,7 +244,8 @@ export default {
     this.animate();
     // 异步组件：父层挂载时的暂停调用会落空，就绪后交给父层重新决定是否渲染
     this.$emit('ready');
-    if (this.coverImage) this.loadCover(this.coverImage);
+    if (this.isSpectral) this.markReady();
+    else if (this.coverImage) this.loadCover(this.coverImage);
   },
   beforeUnmount() {
     this.pauseRendering();
@@ -171,6 +259,7 @@ export default {
       this.gl.deleteTexture(this.texCur);
       this.gl.deleteTexture(this.texPrev);
       this.gl.deleteProgram(this.program);
+      if (this.compositor) this.compositor.dispose();
       const lose = this.gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext();
     }
@@ -197,7 +286,8 @@ export default {
       };
       const program = gl.createProgram();
       gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
+      const frag = this.isSpectral ? FRAG.replace('precision highp float;', 'precision highp float;\n#define SPECTRAL') : FRAG;
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, frag));
       gl.linkProgram(program);
       gl.useProgram(program);
 
@@ -207,8 +297,11 @@ export default {
       const position = gl.getAttribLocation(program, 'position');
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+      this.buffer = buffer;
+      this.positionLoc = position;
 
-      const names = ['uTex', 'uPrev', 'uMix', 'uTime', 'uResolution', 'uSat', 'uBright', 'uWarp', 'uAvgLum', 'uCap', 'uEdge'];
+      const names = ['uTex', 'uPrev', 'uMix', 'uTime', 'uResolution', 'uSat', 'uBright', 'uWarp', 'uAvgLum', 'uCap', 'uEdge',
+        'uHue', 'uHueStep', 'uChromaMid', 'uChromaAmp', 'uChromaPhase', 'uGrad', 'uLift'];
       this.uniforms = {};
       names.forEach(n => { this.uniforms[n] = gl.getUniformLocation(program, n); });
 
@@ -216,7 +309,26 @@ export default {
       this.program = program;
       this.texCur = this.createTexture();
       this.texPrev = this.createTexture();
+      if (this.isSpectral) this.uploadMasks();
+      this.compositor = null;
+      this.setupCompositor();
       this.onResize();
+    },
+
+    setupCompositor() {
+      if (!this.gl) return;
+      if (this.glassCompositor && !this.compositor) {
+        try {
+          this.compositor = new GlassCompositor(this.gl);
+        } catch (e) {
+          console.error(e);
+          this.compositor = null;
+          this.$emit('glass-failed');
+        }
+      } else if (!this.glassCompositor && this.compositor) {
+        this.compositor.dispose();
+        this.compositor = null;
+      }
     },
 
     createTexture() {
@@ -229,6 +341,34 @@ export default {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([20, 20, 24]));
       return tex;
+    },
+
+    // 待机的色块遮罩：像一张抽象封面的构图。texCur 的 R/G/B = 大色块 / 中色块 / 斜带，
+    // texPrev 的 R = 小亮点，其余是铺底。边缘只轻微柔化，流动起来和真实封面一样有块面和边界感
+    uploadMasks() {
+      const gl = this.gl;
+      const draw = (fn) => {
+        const c = document.createElement('canvas');
+        c.width = c.height = TEX_SIZE;
+        const g = c.getContext('2d');
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+        if ('filter' in g) g.filter = 'blur(1.4px)';
+        g.globalCompositeOperation = 'lighter';
+        fn(g);
+        return c;
+      };
+      const mask = draw(g => {
+        g.fillStyle = '#f00'; g.beginPath(); g.ellipse(20, 40, 30, 21, -0.5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#0f0'; g.beginPath(); g.ellipse(47, 18, 19, 14, 0.6, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#00f'; g.save(); g.translate(40, 46); g.rotate(-0.75); g.fillRect(-30, -5.5, 60, 11); g.restore();
+      });
+      const spot = draw(g => { g.fillStyle = '#f00'; g.beginPath(); g.ellipse(51, 40, 6.5, 5.5, 0, 0, Math.PI * 2); g.fill(); });
+      gl.bindTexture(gl.TEXTURE_2D, this.texCur);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, mask);
+      gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, spot);
+      this.mixStart = -Infinity;
     },
 
     // 封面 → 64×64 预模糊小图（贴图的双线性插值本身就是大半径模糊）
@@ -299,7 +439,23 @@ export default {
       if (!gl || gl.isContextLost()) return;
       const canvas = this.$refs.canvas;
       const u = this.uniforms;
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      // 合成器会切换着色器和顶点数据，每帧先把自己的装回来
+      gl.useProgram(this.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.enableVertexAttribArray(this.positionLoc);
+      gl.vertexAttribPointer(this.positionLoc, 2, gl.FLOAT, false, 0, 0);
+      let targetW = canvas.width;
+      let targetH = canvas.height;
+      if (this.compositor) {
+        this.syncCanvasSize(canvas);
+        // 场景照旧按 1/4 分辨率画进离屏纹理，合成时再叠上面板的玻璃
+        this.compositor.beginScene(this.sceneW, this.sceneH);
+        targetW = this.sceneW;
+        targetH = this.sceneH;
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.texCur);
       gl.uniform1i(u.uTex, 0);
@@ -316,18 +472,26 @@ export default {
       gl.uniform1f(u.uBright, TUNING.brightness);
       gl.uniform1f(u.uWarp, TUNING.warp);
       gl.uniform1f(u.uCap, TUNING.luminanceCap);
-      gl.uniform1f(u.uEdge, Math.min(1, kickEnvelope(now / 1000) * TUNING.kickEdge));
+      gl.uniform1f(u.uEdge, this.isSpectral ? 0 : Math.min(1, kickEnvelope(now / 1000) * TUNING.kickEdge));
+      if (this.isSpectral) {
+        const sec = this.spectralClock;
+        gl.uniform1f(u.uHue, SPECTRAL.startHue + sec / SPECTRAL.period);
+        gl.uniform1f(u.uHueStep, SPECTRAL.hueStep);
+        gl.uniform1f(u.uChromaMid, (SPECTRAL.chromaMin + SPECTRAL.chromaMax) / 2);
+        gl.uniform1f(u.uChromaAmp, (SPECTRAL.chromaMax - SPECTRAL.chromaMin) / 2);
+        gl.uniform1f(u.uChromaPhase, (2 * Math.PI * sec) / SPECTRAL.chromaPeriod);
+        gl.uniform1f(u.uGrad, SPECTRAL.grad);
+        gl.uniform1f(u.uLift, SPECTRAL.lift);
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // 每秒从实际画面采样一次亮度，供沉浸歌词判断用深色还是浅色字
-      if (++this.frameCount % 30 === 1) this.sampleLuminance();
+      // 每秒从实际画面采样一次亮度，供沉浸歌词判断用深色还是浅色字（读当前绑定的目标：合成模式下是小的场景纹理）
+      if (++this.frameCount % 30 === 1) this.sampleLuminance(targetW, targetH);
+      if (this.compositor) this.compositor.composite(canvas);
     },
 
-    sampleLuminance() {
+    sampleLuminance(w, h) {
       const gl = this.gl;
-      const canvas = this.$refs.canvas;
-      const w = canvas.width;
-      const h = canvas.height;
       if (!w || !h) return;
       const pixels = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -341,8 +505,11 @@ export default {
       // 变化超过 0.02 才上报，避免每秒都触发一次响应式更新
       if (this.reportedLum === null || Math.abs(lum - this.reportedLum) > 0.02) {
         this.reportedLum = lum;
-        this.$store.commit('SetMusicBgLuminance', lum);
+        this.$emit('luminance', lum);
+        // 播放背景的亮度进 store（界面字色、沉浸歌词都用）；待机背景只发事件，由父层自己处理
+        if (!this.isSpectral) this.$store.commit('SetMusicBgLuminance', lum);
       }
+      if (this.isSpectral) return;
       const isDark = lum < 0.58;
       if (isDark !== this.lyricDark) {
         this.lyricDark = isDark;
@@ -359,6 +526,7 @@ export default {
       const dt = this.lastFrameTime ? Math.min(100, now - this.lastFrameTime) : 0;
       this.lastFrameTime = now;
       this.clock += (dt / 1000) * TUNING.speed;
+      this.spectralClock += dt / 1000;
       this.lastRenderTime = now - ((now - this.lastRenderTime) % FRAME_INTERVAL);
       this.render(now);
     },
@@ -381,9 +549,27 @@ export default {
     onResize() {
       const canvas = this.$refs.canvas;
       if (!canvas) return;
-      canvas.width = Math.max(1, Math.floor(window.innerWidth / DOWNSCALE));
-      canvas.height = Math.max(1, Math.floor(window.innerHeight / DOWNSCALE));
+      this.sceneW = Math.max(1, Math.floor(window.innerWidth / DOWNSCALE));
+      this.sceneH = Math.max(1, Math.floor(window.innerHeight / DOWNSCALE));
+      if (this.compositor) {
+        this.syncCanvasSize(canvas);
+      } else {
+        canvas.width = this.sceneW;
+        canvas.height = this.sceneH;
+      }
       if (this.isPaused) this.render(performance.now());
+    },
+
+    // 合成模式：画布按显示尺寸（含 scale(1.25)）1:1 CSS 像素分配，面板边缘才清楚。
+    // 每帧检查：隐藏（深色模式 display:none）期间量到的是 0，重新显示时不会有 resize 事件
+    syncCanvasSize(canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
+        canvas.width = w;
+        canvas.height = h;
+      }
     },
 
     onContextLost(e) {
@@ -394,7 +580,7 @@ export default {
 
     onContextRestored() {
       this.initGL();
-      if (this.coverImage) {
+      if (!this.isSpectral && this.coverImage) {
         this.paletteReady = false;
         this.loadCover(this.coverImage);
       }

@@ -1,9 +1,14 @@
 <template>
   <div class="app-background-layer">
     <div class="app-background-layer__idle">
-      <background-animation
+      <!-- 待机背景：与播放背景同一个流动组件，颜色换成光谱单色系（随时间沿光谱游走） -->
+      <cover-flow-background
         ref="idleBackground"
-        :no-blur="false"
+        mode="spectral"
+        :visible="!showMusicBackground"
+        :glass-compositor="glassCompositorOn"
+        @glass-failed="glassFailed = true"
+        @luminance="idleLuminance = $event"
         v-show="!isDarkMode"
         :style="{
           opacity: showMusicBackground ? 0 : 1,
@@ -20,6 +25,8 @@
       v-show="!isDarkMode || isPlayerExpanded"
       :visible="showMusicBackground"
       :cover-image="coverImage"
+      :glass-compositor="glassCompositorOn"
+      @glass-failed="glassFailed = true"
       @ready="applyBackgroundState"
       @palette-ready="musicPaletteReady = true"
       :style="{
@@ -32,15 +39,17 @@
 
 <script>
 import { defineAsyncComponent } from 'vue';
-import BackgroundAnimation from './BackgroundAnimation.vue';
+import CoverFlowBackground from './CoverFlowBackground.vue';
+import { isLiquidGlassSupported } from '../utils/liquidGlass';
+import { glassMode } from '../utils/glassPanels';
+
 
 export default {
   name: 'AppBackgroundLayer',
   components: {
-    BackgroundAnimation,
-    // 都异步加载：背景是纯装饰，让首屏先渲染内容。
-    // 经典色块（NewBgAlternative）依赖 three.js(~600KB)，只有在设置里选了它才会加载。
-    CoverFlowBackground: defineAsyncComponent(() => import('./CoverFlowBackground.vue')),
+    // 流动背景（原生 WebGL，很小）同步引入：待机背景也用它，开屏就要出图
+    CoverFlowBackground,
+    // 经典色块（NewBgAlternative）依赖 three.js(~600KB)，异步加载，只有在设置里选了它才会加载。
     // 命名分包 bg-classic，并在 vue.config.js 里排除出 prefetch：默认样式下连下载都不会发生
     NewBgAlternative: defineAsyncComponent(() => import(/* webpackChunkName: "bg-classic" */ './NewBgAlternative.vue'))
   },
@@ -68,16 +77,27 @@ export default {
       // 播放背景第一次拿到封面色板之前不切过去，否则会先闪一下默认色
       musicPaletteReady: false,
       // 背景是否算「暗」：带回差，避免亮度在阈值附近时界面字色来回跳
-      musicBgIsDark: false
+      musicBgIsDark: false,
+      // 待机背景的亮度（光谱单色系整体偏暗），同样带回差
+      idleLuminance: null,
+      idleBgIsDark: false,
+      // 合成器初始化失败（WebGL 异常）时退回 backdrop-filter
+      glassFailed: false
     };
   },
   computed: {
+    // 合成器模式：面板玻璃画进背景画布。只用于默认的流动封面（经典色块是 three.js，仍走 backdrop-filter，
+    // 此时空闲背景也不能画面板，否则同一块面板会被折射两次）
+    glassCompositorOn() {
+      return !this.glassFailed && isLiquidGlassSupported() && this.bgStyle !== 'classic';
+    },
     musicBgLuminance() {
       return this.$store.state.musicBgLuminance;
     },
     // 浅色模式下播放背景正在显示、而且画面偏暗：界面换浅色字（body.ui-on-dark-bg，见 liquid-glass.scss）
     uiOnDarkBg() {
-      return !this.isDarkMode && this.showMusicBackground && this.musicBgIsDark;
+      if (this.isDarkMode) return false;
+      return this.showMusicBackground ? this.musicBgIsDark : this.idleBgIsDark;
     },
     bgStyle() {
       return this.$store.state.bgStyle;
@@ -111,6 +131,20 @@ export default {
       },
       immediate: true
     },
+    idleLuminance: {
+      handler(lum) {
+        if (lum === null || lum === undefined) return;
+        if (this.idleBgIsDark && lum > 0.5) this.idleBgIsDark = false;
+        else if (!this.idleBgIsDark && lum < 0.42) this.idleBgIsDark = true;
+      },
+      immediate: true
+    },
+    glassCompositorOn: {
+      handler(on) {
+        glassMode.compositor = on;
+      },
+      immediate: true
+    },
     uiOnDarkBg: {
       handler(on) {
         document.body.classList.toggle('ui-on-dark-bg', on);
@@ -126,6 +160,7 @@ export default {
     this.applyBackgroundState();
   },
   beforeUnmount() {
+    glassMode.compositor = false;
     document.body.classList.remove('ui-on-dark-bg');
     if (this.renderSwitchTimer) {
       clearTimeout(this.renderSwitchTimer);

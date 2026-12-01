@@ -1,7 +1,7 @@
 <template>
   <div class="login-container" :class="{ 'keyboard-open': isKeyboardOpen }">
-    <!-- 待机动态背景 (不模糊) -->
-    <background-animation ref="bgAnimation" :no-blur="true" />
+    <!-- 与登录后待机时相同的流动背景（光谱单色系） -->
+    <cover-flow-background mode="spectral" :visible="true" />
     
     <!-- SVG Filter for Liquid Glass -->
     <svg style="display: none;">
@@ -179,7 +179,7 @@ import {
   setLocalSession
 } from '../utils/localAuth'
 import QRCode from 'qrcode'
-import BackgroundAnimation from '../components/BackgroundAnimation.vue'
+import CoverFlowBackground from '../components/CoverFlowBackground.vue'
 import LiquidCard from '../components/LiquidCard.vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -190,7 +190,7 @@ import Message from 'primevue/message'
 export default {
   name: 'Login',
   components: {
-    BackgroundAnimation,
+    CoverFlowBackground,
     LiquidCard,
     Dialog,
     InputText,
@@ -525,15 +525,6 @@ export default {
   overflow: hidden;
   background: transparent;
   z-index: 0;
-}
-
-/* 只让 WebGL 背景出血，避免 iOS PWA 冷启动校准视口时露出黑边。 */
-.login-container :deep(#canvas) {
-  position: fixed;
-  top: calc(var(--login-viewport-top, 0px) - 96px);
-  left: -32px;
-  width: calc(100% + 64px);
-  height: calc(var(--login-viewport-height, 100dvh) + 256px);
 }
 
 /* 登录后页面同款 LiquidCard；折射与边缘高光由 liquidGlass.js 生成。 */
