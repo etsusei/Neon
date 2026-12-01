@@ -36,6 +36,7 @@ uniform float uBezel;
 uniform float uOffset;
 uniform float uFrost;
 uniform float uSat;
+uniform float uGrain;          // 静止颗粒强度（磨砂纸感），只加在面板外的背景上
 varying vec2 vUv;
 
 vec3 scene(vec2 css) {
@@ -75,6 +76,17 @@ vec2 displacement(vec2 p, vec4 shape, float r) {
   return sg.yz * mag * uOffset;
 }
 
+// 静止颗粒：按画布像素位置取哈希（不随时间变），两个均匀分布相加近似高斯，范围 [-1, 1]
+float hash(vec2 p) {
+  p = fract(p * vec2(443.897, 441.423));
+  p += dot(p, p.yx + 19.19);
+  return fract((p.x + p.y) * p.x);
+}
+float grainAt(vec2 frag) {
+  vec2 c = floor(frag);
+  return hash(c) + hash(c + 17.31) - 1.0;
+}
+
 vec3 saturateColor(vec3 c) {
   float s = uSat;
   mat3 m = mat3(
@@ -88,6 +100,8 @@ vec3 saturateColor(vec3 c) {
 void main() {
   vec2 p = uCanvas.xy + vec2(vUv.x, 1.0 - vUv.y) * uCanvas.zw;
   vec3 base = scene(p);
+  // 颗粒只加在背景上：完全被玻璃盖住的地方没有，面板边缘 / 淡入淡出时按覆盖率过渡
+  vec3 grained = clamp(base + grainAt(gl_FragCoord.xy) * uGrain, 0.0, 1.0);
 
   // 找到这个像素所在的面板（面板互不重叠）
   int hit = -1;
@@ -102,12 +116,12 @@ void main() {
       hit = i; box = uBox[i]; shape = uShape[i]; rad = uRad[i]; alpha = uAlpha[i];
     }
   }
-  if (hit < 0) { gl_FragColor = vec4(base, 1.0); return; }
+  if (hit < 0) { gl_FragColor = vec4(grained, 1.0); return; }
 
   // 面板圆角裁切（抗锯齿覆盖率）
   float clipD = sdBox(p, shape, rad);
   float cover = clamp(0.5 - clipD, 0.0, 1.0) * alpha;
-  if (cover <= 0.0) { gl_FragColor = vec4(base, 1.0); return; }
+  if (cover <= 0.0) { gl_FragColor = vec4(grained, 1.0); return; }
 
   vec3 glass;
   float depth = -clipD;
@@ -137,7 +151,7 @@ void main() {
     vec3 blurred = acc / wAll;
     glass = saturateColor(blurred + base * (1.0 - wIn / wAll));
   }
-  gl_FragColor = vec4(mix(base, glass, cover), 1.0);
+  gl_FragColor = vec4(mix(grained, glass, cover), 1.0);
 }`
 
 function compile(gl, type, src) {
@@ -189,7 +203,7 @@ export default class GlassCompositor {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
 
-    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat'])
+    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat', 'uGrain'])
 
     // 折射查找表：127×1，R 通道 = 归一化位移量
     this.lut = gl.createTexture()
@@ -227,7 +241,7 @@ export default class GlassCompositor {
   }
 
   // 合成到画布：背景 + 面板区域的玻璃效果。canvasEl 用来换算视口坐标
-  composite(canvasEl) {
+  composite(canvasEl, grain = 0) {
     const gl = this.gl
     const rect = canvasEl.getBoundingClientRect()
     const { opts, offsetScale, openExtent } = this.optics
@@ -266,6 +280,7 @@ export default class GlassCompositor {
     gl.uniform1f(u.uOffset, offsetScale)
     gl.uniform1f(u.uFrost, opts.frost)
     gl.uniform1f(u.uSat, opts.saturation)
+    gl.uniform1f(u.uGrain, grain)
     this.drawQuad()
     gl.activeTexture(gl.TEXTURE0)
   }

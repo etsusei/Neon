@@ -1,6 +1,8 @@
 <template>
   <div class="cover-flow-bg" ref="container">
     <canvas ref="canvas"></canvas>
+    <!-- 没有合成步骤时（登录页等）用静止噪声图叠出同样的颗粒；那里的玻璃走 backdrop-filter，磨砂会把它抹掉 -->
+    <div v-if="!glassCompositor && grainStrength > 0" class="cover-flow-grain" :style="grainStyle"></div>
   </div>
 </template>
 
@@ -24,7 +26,7 @@ import GlassCompositor from '../utils/glassCompositor';
 const TUNING = {
   saturation: 1.05,
   brightness: 1.0,
-  speed: 0.15,
+  speed: 0.165,
   warp: 1.0,
   luminanceCap: 0.9,
   kickEdge: 0.4
@@ -46,7 +48,26 @@ const FRAME_INTERVAL = 1000 / 30;
 const CROSSFADE_MS = 1500;     // 切歌：新旧封面交叉淡化
 const COVER_FADE_S = 1.2;      // 开始 / 停止播放：光谱色 ↔ 封面色
 const TEX_SIZE = 64;
-const SPECTRAL_LUM = 0.3;      // 光谱色整体偏暗，用作自适应压暗的平均亮度（不触发压暗）
+const SPECTRAL_LUM = 0.3;
+// 静止颗粒（磨砂纸感）：每个像素 ±GRAIN 的明暗扰动，只加在面板外的背景上，微微一点质感
+const GRAIN = 0.01;
+// 叠加用的噪声图（128×128 灰度，中值 50% 灰），只生成一次
+let grainTileUrl = null;
+function grainTile() {
+  if (grainTileUrl) return grainTileUrl;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const img = g.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + (Math.random() + Math.random() - 1) * 127;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  grainTileUrl = c.toDataURL();
+  return grainTileUrl;
+}      // 光谱色整体偏暗，用作自适应压暗的平均亮度（不触发压暗）
 
 const VERT = `attribute vec2 position; varying vec2 vUv;
 void main() { vUv = position * 0.5 + 0.5; gl_Position = vec4(position, 0.0, 1.0); }`;
@@ -204,6 +225,18 @@ export default {
     glassCompositor: { type: Boolean, default: false }
   },
   emits: ['ready', 'glass-failed', 'luminance'],
+  computed: {
+    grainStrength() {
+      return GRAIN;
+    },
+    // overlay 混合在暗背景上的扰动约为 不透明度 × 背景亮度（≈0.25），换算成与着色器相同的强度
+    grainStyle() {
+      return {
+        backgroundImage: `url(${grainTile()})`,
+        opacity: Math.min(1, GRAIN * 4)
+      };
+    }
+  },
   created() {
     // WebGL 对象和渲染状态都不需要响应式
     this.gl = null;
@@ -489,7 +522,7 @@ export default {
 
       // 每秒从实际画面采样一次亮度（读当前绑定的目标：合成模式下是小的场景纹理），父层据此切换界面字色
       if (++this.frameCount % 30 === 1) this.sampleLuminance(targetW, targetH);
-      if (this.compositor) this.compositor.composite(canvas);
+      if (this.compositor) this.compositor.composite(canvas, GRAIN);
     },
 
     sampleLuminance(w, h) {
@@ -609,5 +642,15 @@ export default {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.cover-flow-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-size: 128px 128px;
+  image-rendering: pixelated;
+  mix-blend-mode: overlay;
 }
 </style>
