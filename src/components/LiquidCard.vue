@@ -1,6 +1,7 @@
 <template>
   <div class="liquid-card" :class="[customClass, { 'liquid-card--open-bottom': openBottom }]" :style="containerStyle" @click="$emit('click', $event)">
-    <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion, open: openEdges }"></div>
+    <!-- 面板背后只有平滑的背景，色差几乎看不出来，却要把位移算三遍：面板一律关掉（弹窗保留） -->
+    <div class="liquid-card-effect" :style="effectStyle" v-liquid-glass="{ disabled: noDistortion, open: openEdges, chromaticAberration: 0 }"></div>
     <div class="liquid-card-tint" :class="{ 'liquid-card-tint--custom': tintOpacity !== undefined }" :style="tintStyle"></div>
     <div class="liquid-card-shine" :style="shineStyle"></div>
     <div class="liquid-card-content">

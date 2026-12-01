@@ -93,7 +93,9 @@ void main() {
   vec2 r = vec2(snoise(w * 1.7 + vec2(3.1 + t * 1.3, 0.0)), snoise(w * 1.7 + vec2(0.0, -5.7 - t * 1.1)));
   w += 0.12 * uWarp * r;
 
-  vec3 col = mix(field(uPrev, w, t), field(uTex, w, t), uMix);
+  // 只有切歌交叉淡化的 1.5 秒里才需要算旧封面，平时只算一份（uMix 是统一变量，分支对所有像素一致）
+  vec3 col = field(uTex, w, t);
+  if (uMix < 0.999) col = mix(field(uPrev, w, t), col, uMix);
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(vec3(l), col, uSat);
   // 亮封面整体多压一些（按封面平均亮度自适应），暗封面基本不动

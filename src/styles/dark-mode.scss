@@ -44,27 +44,6 @@ body.dark-mode-active {
   
   /* LiquidCard 的 tint/shine 读 --glass-l1 / --glass-l1-shine，暗色值在 liquid-glass.scss 的 body.dark-mode-active 上 */
 
-  /* Lyrics Overrides */
-  .lyric-line {
-    color: rgba(255, 255, 255, 0.35) !important;
-  }
-  .lyric-line:hover {
-    color: rgba(255, 255, 255, 0.8) !important;
-  }
-  .lyric-line.active {
-    color: rgba(255, 255, 255, 1) !important;
-  }
-  .lyric-line.near {
-    color: rgba(255, 255, 255, 0.6) !important;
-  }
-  .lyric-line.far {
-    color: rgba(255, 255, 255, 0.35) !important;
-  }
-  
-  .no-lyric, .loading i {
-    color: rgba(255, 255, 255, 0.5) !important;
-  }
-  
   /* Music Player Overrides：控制区、进度、音量的颜色由 MusicPlayer.vue 里的墨色 token 负责 */
   .musicplayer .album-right_name,
   .musicplayer .album-right_info,

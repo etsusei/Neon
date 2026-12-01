@@ -210,10 +210,12 @@ export default {
   width: 100%;
   height: 100%;
   position: relative;
-  --lyric-text: rgba(0, 0, 0, 0.96);
-  --lyric-muted: rgba(0, 0, 0, 0.32);
-  --lyric-near: rgba(0, 0, 0, 0.58);
-  --lyric-hover: rgba(0, 0, 0, 0.72);
+  /* 右侧歌词面板用全站墨色三档：浅色/深色模式、播放背景偏暗时（body.ui-on-dark-bg）自动跟着变。
+     沉浸歌词（.immersive）压在封面背景上，有自己的一套颜色，见下方 */
+  --lyric-text: var(--ink-1);
+  --lyric-near: var(--ink-2);
+  --lyric-muted: var(--ink-3);
+  --lyric-hover: var(--ink-2);
   --lyric-shadow: none;
 }
 
@@ -229,7 +231,7 @@ export default {
   }
   
   &::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--hair);
     border-radius: 2px;
   }
   
@@ -245,24 +247,25 @@ export default {
   line-height: 1.5;
   cursor: pointer;
   transition: all 0.3s ease;
-  color: rgba(0, 0, 0, 0.35);
+  color: var(--lyric-muted);
   
   &:hover {
-    color: rgba(0, 0, 0, 0.6);
+    color: var(--lyric-hover);
   }
   
   &.active {
-    color: rgba(0, 0, 0, 0.95);
+    color: var(--lyric-text);
     font-size: 18px;
     font-weight: 600;
   }
   
   &.near {
-    color: rgba(0, 0, 0, 0.5);
+    color: var(--lyric-near);
   }
   
   &.far {
-    color: rgba(0, 0, 0, 0.3);
+    color: var(--lyric-muted);
+    opacity: 0.75;
   }
 }
 
@@ -392,7 +395,7 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: rgba(0, 0, 0, 0.4);
+  color: var(--ink-3);
   gap: 10px;
   
   i {
@@ -415,7 +418,7 @@ export default {
   
   i {
     font-size: 32px;
-    color: rgba(0, 0, 0, 0.4);
+    color: var(--ink-3);
   }
 }
 

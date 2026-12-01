@@ -106,19 +106,6 @@ body.ui-on-dark-bg {
   .search-input::placeholder {
     color: var(--ink-3);
   }
-
-  .no-lyric,
-  .loading i {
-    color: rgba(255, 255, 255, 0.5) !important;
-  }
-
-  /* 右侧歌词面板（沉浸歌词另有自己的深浅判断，不在这里管） */
-  .lyric-container:not(.immersive) {
-    --lyric-text: rgba(255, 255, 255, 0.96);
-    --lyric-muted: rgba(255, 255, 255, 0.4);
-    --lyric-near: rgba(255, 255, 255, 0.66);
-    --lyric-hover: rgba(255, 255, 255, 0.8);
-  }
 }
 
 /* L2：面板里的平涂层 */

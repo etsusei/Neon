@@ -3,6 +3,10 @@
 </template>
 
 <script>
+// 半分辨率渲染：画面图案很平滑，外面还套了 15px 的 CSS 模糊，降分辨率看不出差别，
+// 片元着色器的工作量降到 1/4
+const RENDER_DOWNSCALE = 2;
+
 export default {
   name: 'BackgroundAnimation',
   props: {
@@ -106,15 +110,16 @@ export default {
     },
     onWindowResize() {
       const canvasEl = this.$refs.canvas;
-      this.canvas.width = window.innerWidth;
-      this.canvas.height = window.innerHeight;
+      this.canvas.width = Math.max(1, Math.round(window.innerWidth / RENDER_DOWNSCALE));
+      this.canvas.height = Math.max(1, Math.round(window.innerHeight / RENDER_DOWNSCALE));
       canvasEl.width = this.canvas.width;
       canvasEl.height = this.canvas.height;
       
       if (this.gl) {
         this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-        this.gl.uniform1f(this.widthHandle, window.innerWidth);
-        this.gl.uniform1f(this.heightHandle, window.innerHeight);
+        // 着色器用 gl_FragCoord / 分辨率 归一化，传画布实际尺寸，图案与全分辨率时一致
+        this.gl.uniform1f(this.widthHandle, this.canvas.width);
+        this.gl.uniform1f(this.heightHandle, this.canvas.height);
 
         // 设置 canvas.width/height 会立即清空画布缓冲(露出黑底)，而 rAF 循环
         // 限速 30fps，拖动窗口时清空(约60Hz)比重绘快，页面会黑帧狂闪——
@@ -190,8 +195,8 @@ export default {
   mounted() {
     this.ShaderSources();
     const canvasEl = this.$refs.canvas;
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    this.canvas.width = Math.max(1, Math.round(window.innerWidth / RENDER_DOWNSCALE));
+    this.canvas.height = Math.max(1, Math.round(window.innerHeight / RENDER_DOWNSCALE));
     canvasEl.width = this.canvas.width;
     canvasEl.height = this.canvas.height;
 
@@ -258,8 +263,8 @@ export default {
     this.widthHandle = this.getUniformLocation(this.program, "width");
     this.heightHandle = this.getUniformLocation(this.program, "height");
 
-    this.gl.uniform1f(this.widthHandle, window.innerWidth);
-    this.gl.uniform1f(this.heightHandle, window.innerHeight);
+    this.gl.uniform1f(this.widthHandle, this.canvas.width);
+    this.gl.uniform1f(this.heightHandle, this.canvas.height);
 
     this.lastFrame = Date.now();
 

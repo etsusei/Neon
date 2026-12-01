@@ -14,7 +14,7 @@
  *   贴着屏幕边的面板（如底部播放器）传 open: 'bottom'：那条边视为延伸到屏幕外，
  *   不生成折射带、圆角和缘光，看起来是从边上长出来的，而不是悬浮的圆角块。
  *
- * 默认光学参数来自 liquid3 试验台的人工调参结果。
+ * 默认光学参数来自 liquid3 试验台的人工调参结果（厚度后来在 2026-12 的对照页里加到 120）。
  */
 
 // ============ 默认参数（liquid3 调参结果） ============
@@ -22,7 +22,7 @@ const DEFAULTS = {
   profile: 'convex-squircle',
   bezelWidth: 60,          // 折射边缘带宽度(px)
   refractiveIndex: 2.4,    // 折射率
-  thickness: 60,           // 玻璃厚度(px)
+  thickness: 120,          // 玻璃厚度(px)；2026-12 对照页里从 60 调厚，边缘弯曲更明显
   strength: 2.4,           // 位移强度倍率
   invert: false,
   chromaticAberration: 12.5, // 色差(px)
@@ -220,6 +220,28 @@ const CHANNEL_MATRIX = {
 // 大面板上色差本来就几乎不可见，小弹窗/按钮保留完整效果
 const CA_AREA_LIMIT = 200000 // px²
 
+// 只在边缘一圈做折射和磨砂（"环带模式"）：
+// 折射只发生在 bezel 里，面板中间位移为 0；中间的磨砂作用在平滑背景上也几乎看不出来。
+// 于是沿各条非开放边划出窄条，位移 + 磨砂只在窄条的子区域里算，中间只做饱和度，
+// 大面板上最贵的两步工作量降到约三分之一。窄条内侧多留 3σ，模糊在位移为 0 处自然过渡回原图。
+// 与整块计算逐像素对比：最大差异 13/255，差异 > 8 的像素约 0.01%。
+
+function ringStrips(w, h, r, opts, open) {
+  // 圆角处的弯曲带离直边最远约 r - (r - bezel)/√2
+  const bend = Math.max(opts.bezelWidth, r - (r - opts.bezelWidth) / Math.SQRT2)
+  const rw = Math.ceil(bend + 3 * opts.frost + 2)
+  // 窄条已经盖住大半个元素时不划算，整块算
+  if (rw * 2 > Math.min(w, h) * 0.6) return null
+  // 左右窄条贯穿整个高度、和上下窄条完整重叠：交界处若只是拼接，两边的模糊在各自边界会变半透明，
+  // 折射带里就会透出未折射的原图，形成小接缝。四个角多算一遍，面积很小
+  const strips = []
+  if (!open.includes('top')) strips.push([0, 0, w, rw])
+  if (!open.includes('bottom')) strips.push([0, h - rw, w, rw])
+  if (!open.includes('left')) strips.push([0, 0, rw, h])
+  if (!open.includes('right')) strips.push([w - rw, 0, rw, h])
+  return strips
+}
+
 function buildFilter(id, w, h, r, opts, open) {
   const { url: mapUrl, maxMag } = renderDisplacementMap(w, h, r, opts, open)
   const scalePx = maxMag * opts.strength
@@ -245,6 +267,24 @@ function buildFilter(id, w, h, r, opts, open) {
     filter.appendChild(fe('feBlend', { in: 'chR', in2: 'chG', mode: 'screen', result: 'rg' }))
     filter.appendChild(fe('feBlend', { in: 'rg', in2: 'chB', mode: 'screen', result: 'refracted' }))
   } else {
+    const strips = ringStrips(w, h, r, opts, open)
+    if (strips) {
+      // 中间：原图；四边窄条：位移 + 磨砂，叠在原图上面，最后整体做一次饱和度
+      const merge = fe('feMerge', { result: 'frosted' })
+      merge.appendChild(fe('feMergeNode', { in: 'SourceGraphic' }))
+      strips.forEach(([x, y, sw, sh], i) => {
+        const region = { x, y, width: sw, height: sh }
+        filter.appendChild(fe('feDisplacementMap', {
+          ...region, in: 'SourceGraphic', in2: 'map', scale: scalePx,
+          xChannelSelector: 'R', yChannelSelector: 'G', result: `ring${i}`,
+        }))
+        filter.appendChild(fe('feGaussianBlur', { ...region, in: `ring${i}`, stdDeviation: opts.frost, result: `ringBlur${i}` }))
+        merge.appendChild(fe('feMergeNode', { in: `ringBlur${i}` }))
+      })
+      filter.appendChild(merge)
+      filter.appendChild(fe('feColorMatrix', { in: 'frosted', type: 'saturate', values: opts.saturation }))
+      return filter
+    }
     filter.appendChild(fe('feDisplacementMap', {
       in: 'SourceGraphic', in2: 'map', scale: scalePx,
       xChannelSelector: 'R', yChannelSelector: 'G', result: 'refracted',
