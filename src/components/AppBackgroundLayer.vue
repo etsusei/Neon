@@ -1,36 +1,27 @@
 <template>
   <div class="app-background-layer">
-    <div class="app-background-layer__idle">
-      <!-- 待机背景：与播放背景同一个流动组件，颜色换成光谱单色系（随时间沿光谱游走） -->
-      <cover-flow-background
-        ref="idleBackground"
-        mode="spectral"
-        :visible="!showMusicBackground"
-        :glass-compositor="glassCompositorOn"
-        @glass-failed="glassFailed = true"
-        @luminance="idleLuminance = $event"
-        v-show="!isDarkMode"
-        :style="{
-          opacity: showMusicBackground ? 0 : 1,
-          transition: 'opacity 0.8s ease-in-out'
-        }"
-      />
-    </div>
-
-    <!-- 播放背景：默认流动封面，设置里可切回经典色块；换样式时 key 变化，旧的整个卸载释放 WebGL -->
-    <component
-      :is="musicBackgroundComponent"
-      :key="bgStyle"
-      ref="musicBackground"
+    <!-- 流动背景：待机（光谱色）和播放（封面色）是同一块画布、同一套流动，颜色在两者之间平滑过渡 -->
+    <cover-flow-background
+      ref="flowBackground"
       v-show="!isDarkMode || isPlayerExpanded"
-      :visible="showMusicBackground"
       :cover-image="coverImage"
+      :cover-active="flowCoverActive"
       :glass-compositor="glassCompositorOn"
       @glass-failed="glassFailed = true"
+      @luminance="flowLuminance = $event"
+    />
+
+    <!-- 经典色块（设置里可选，three.js）：播放时盖在流动背景上面淡入淡出 -->
+    <new-bg-alternative
+      v-if="bgStyle === 'classic'"
+      ref="classicBackground"
+      v-show="!isDarkMode || isPlayerExpanded"
+      :visible="classicVisible"
+      :cover-image="coverImage"
       @ready="applyBackgroundState"
-      @palette-ready="musicPaletteReady = true"
+      @palette-ready="classicReady = true"
       :style="{
-        opacity: showMusicBackground ? 1 : 0,
+        opacity: classicVisible ? 1 : 0,
         transition: 'opacity 0.8s ease-in-out'
       }"
     />
@@ -43,11 +34,15 @@ import CoverFlowBackground from './CoverFlowBackground.vue';
 import { isLiquidGlassSupported } from '../utils/liquidGlass';
 import { glassMode } from '../utils/glassPanels';
 
+// 亮度回差：低于 DARK_BELOW 算暗、高于 LIGHT_ABOVE 才算亮，避免在阈值附近时界面字色来回跳
+const DARK_BELOW = 0.42;
+const LIGHT_ABOVE = 0.5;
+const hysteresis = (wasDark, lum) => (wasDark ? lum <= LIGHT_ABOVE : lum < DARK_BELOW);
 
 export default {
   name: 'AppBackgroundLayer',
   components: {
-    // 流动背景（原生 WebGL，很小）同步引入：待机背景也用它，开屏就要出图
+    // 流动背景（原生 WebGL，很小）同步引入：开屏就要出图
     CoverFlowBackground,
     // 经典色块（NewBgAlternative）依赖 three.js(~600KB)，异步加载，只有在设置里选了它才会加载。
     // 命名分包 bg-classic，并在 vue.config.js 里排除出 prefetch：默认样式下连下载都不会发生
@@ -73,69 +68,73 @@ export default {
   },
   data() {
     return {
-      renderSwitchTimer: null,
-      // 播放背景第一次拿到封面色板之前不切过去，否则会先闪一下默认色
-      musicPaletteReady: false,
-      // 背景是否算「暗」：带回差，避免亮度在阈值附近时界面字色来回跳
-      musicBgIsDark: false,
-      // 待机背景的亮度（光谱单色系整体偏暗），同样带回差
-      idleLuminance: null,
-      idleBgIsDark: false,
+      pauseTimer: null,
+      // 经典色块第一次拿到封面色板之前不显示，否则会先闪一下默认色
+      classicReady: false,
+      flowLuminance: null,
+      flowBgIsDark: false,
+      classicBgIsDark: false,
       // 合成器初始化失败（WebGL 异常）时退回 backdrop-filter
       glassFailed: false
     };
   },
   computed: {
-    // 合成器模式：面板玻璃画进背景画布。只用于默认的流动封面（经典色块是 three.js，仍走 backdrop-filter，
-    // 此时空闲背景也不能画面板，否则同一块面板会被折射两次）
-    glassCompositorOn() {
-      return !this.glassFailed && isLiquidGlassSupported() && this.bgStyle !== 'classic';
-    },
-    musicBgLuminance() {
-      return this.$store.state.musicBgLuminance;
-    },
-    // 浅色模式下播放背景正在显示、而且画面偏暗：界面换浅色字（body.ui-on-dark-bg，见 liquid-glass.scss）
-    uiOnDarkBg() {
-      if (this.isDarkMode) return false;
-      return this.showMusicBackground ? this.musicBgIsDark : this.idleBgIsDark;
-    },
     bgStyle() {
       return this.$store.state.bgStyle;
     },
-    musicBackgroundComponent() {
-      return this.bgStyle === 'classic' ? 'NewBgAlternative' : 'CoverFlowBackground';
+    // 合成器模式：面板玻璃画进流动背景的画布。经典色块是 three.js，盖在上面时仍走 backdrop-filter，
+    // 此时流动背景也不能画面板，否则同一块面板会被折射两次
+    glassCompositorOn() {
+      return !this.glassFailed && isLiquidGlassSupported() && this.bgStyle !== 'classic';
     },
-    showMusicBackground() {
-      return Boolean(this.coverImage) && this.musicPaletteReady && (this.isPlaying || this.isPlayerExpanded);
+    // 播放中或展开播放器、而且有封面：要显示封面颜色
+    wantCover() {
+      return Boolean(this.coverImage) && (this.isPlaying || this.isPlayerExpanded);
+    },
+    flowCoverActive() {
+      return this.bgStyle !== 'classic' && this.wantCover;
+    },
+    classicVisible() {
+      return this.bgStyle === 'classic' && this.wantCover && this.classicReady;
+    },
+    // 经典色块的亮度由它自己写进 store
+    classicLuminance() {
+      return this.$store.state.musicBgLuminance;
+    },
+    // 浅色模式下看得见的背景偏暗：界面换浅色字（body.ui-on-dark-bg，见 liquid-glass.scss）
+    uiOnDarkBg() {
+      if (this.isDarkMode) return false;
+      return this.classicVisible ? this.classicBgIsDark : this.flowBgIsDark;
     }
   },
   watch: {
     isPlaying() {
-      this.scheduleBackgroundSwitch();
+      this.applyBackgroundState();
     },
     isPlayerExpanded() {
-      this.scheduleBackgroundSwitch();
+      this.applyBackgroundState();
     },
-    musicPaletteReady() {
-      this.scheduleBackgroundSwitch();
+    isDarkMode() {
+      this.applyBackgroundState();
+    },
+    classicVisible() {
+      this.applyBackgroundState();
     },
     bgStyle() {
-      // 新组件要重新取色，拿到之前先显示空闲背景
-      this.musicPaletteReady = false;
+      // 新挂载的经典色块要重新取色，拿到之前先显示流动背景
+      this.classicReady = false;
+      this.$nextTick(this.applyBackgroundState);
     },
-    musicBgLuminance: {
+    flowLuminance(lum) {
+      if (lum === null || lum === undefined) return;
+      this.flowBgIsDark = hysteresis(this.flowBgIsDark, lum);
+      // 沉浸歌词按背景实际亮度选深浅字；经典色块显示时由它自己设置
+      if (!this.classicVisible) this.$store.commit('SetLyricDarkMode', lum < 0.58);
+    },
+    classicLuminance: {
       handler(lum) {
         if (lum === null || lum === undefined) return;
-        if (this.musicBgIsDark && lum > 0.5) this.musicBgIsDark = false;
-        else if (!this.musicBgIsDark && lum < 0.42) this.musicBgIsDark = true;
-      },
-      immediate: true
-    },
-    idleLuminance: {
-      handler(lum) {
-        if (lum === null || lum === undefined) return;
-        if (this.idleBgIsDark && lum > 0.5) this.idleBgIsDark = false;
-        else if (!this.idleBgIsDark && lum < 0.42) this.idleBgIsDark = true;
+        this.classicBgIsDark = hysteresis(this.classicBgIsDark, lum);
       },
       immediate: true
     },
@@ -150,53 +149,36 @@ export default {
         document.body.classList.toggle('ui-on-dark-bg', on);
       },
       immediate: true
-    },
-    isDarkMode() {
-      this.applyBackgroundState();
     }
   },
   mounted() {
-    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    document.addEventListener('visibilitychange', this.applyBackgroundState);
     this.applyBackgroundState();
   },
   beforeUnmount() {
     glassMode.compositor = false;
     document.body.classList.remove('ui-on-dark-bg');
-    if (this.renderSwitchTimer) {
-      clearTimeout(this.renderSwitchTimer);
-    }
-    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    clearTimeout(this.pauseTimer);
+    document.removeEventListener('visibilitychange', this.applyBackgroundState);
   },
   methods: {
-    scheduleBackgroundSwitch() {
-      if (this.isDarkMode && !this.isPlayerExpanded) return;
-      if (this.renderSwitchTimer) {
-        clearTimeout(this.renderSwitchTimer);
-      }
-      this.renderSwitchTimer = setTimeout(() => {
-        this.applyBackgroundState();
-      }, 1000);
-    },
+    // 需要显示的背景立刻恢复渲染（恢复时会按当前状态立刻画一帧，不会露出旧帧）；
+    // 不再需要的那块等淡出结束（1 秒）再暂停，页面切到后台时立刻暂停
     applyBackgroundState() {
-      if (document.hidden || (this.isDarkMode && !this.isPlayerExpanded)) {
-        this.pauseAll();
-        return;
-      }
-
-      if (this.showMusicBackground) {
-        this.$refs.idleBackground?.pauseRendering();
-        this.$refs.musicBackground?.resumeRendering();
-      } else {
-        this.$refs.musicBackground?.pauseRendering();
-        this.$refs.idleBackground?.resumeRendering();
-      }
-    },
-    pauseAll() {
-      this.$refs.idleBackground?.pauseRendering();
-      this.$refs.musicBackground?.pauseRendering();
-    },
-    handleVisibilityChange() {
-      this.applyBackgroundState();
+      clearTimeout(this.pauseTimer);
+      const hidden = document.hidden;
+      const flowNeeded = !hidden && (!this.isDarkMode || this.isPlayerExpanded) && !this.classicVisible;
+      const classicNeeded = !hidden && this.classicVisible;
+      const flow = this.$refs.flowBackground;
+      const classic = this.$refs.classicBackground;
+      if (flowNeeded) flow?.resumeRendering();
+      if (classicNeeded) classic?.resumeRendering();
+      const pauseRest = () => {
+        if (!flowNeeded) flow?.pauseRendering();
+        if (!classicNeeded) classic?.pauseRendering();
+      };
+      if (hidden) pauseRest();
+      else this.pauseTimer = setTimeout(pauseRest, 1000);
     }
   }
 };
@@ -211,14 +193,6 @@ export default {
   bottom: calc(-1 * env(safe-area-inset-bottom, 0px) - 120px);
   left: -20px;
   right: -20px;
-  overflow: hidden;
-  z-index: -2;
-}
-
-.app-background-layer__idle {
-  /* absolute 跟随出血后的父级（fixed 会重新相对视口定位，失去出血效果） */
-  position: absolute;
-  inset: 0;
   overflow: hidden;
   z-index: -2;
 }

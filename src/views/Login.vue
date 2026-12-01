@@ -1,7 +1,7 @@
 <template>
   <div class="login-container" :class="{ 'keyboard-open': isKeyboardOpen }">
     <!-- 与登录后待机时相同的流动背景（光谱单色系） -->
-    <cover-flow-background mode="spectral" :visible="true" />
+    <cover-flow-background />
     
     <!-- SVG Filter for Liquid Glass -->
     <svg style="display: none;">

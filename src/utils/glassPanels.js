@@ -40,6 +40,11 @@ function effectiveOpacity(el) {
   return a
 }
 
+// 玻璃比面板内容先消失：界面淡出是 0.5s ease，内容透明度降到约 0.31（≈0.2s 时）玻璃就已经没了，
+// 即比内容早约 0.3s 消失；淡入时反过来，内容先出现、玻璃随后跟上，最后同时到位
+const GLASS_FADE_LEAD = 0.31
+const glassAlpha = a => Math.min(1, Math.max(0, (a - GLASS_FADE_LEAD) / (1 - GLASS_FADE_LEAD)))
+
 // 当前可见面板在视口里的几何（CSS 像素）。每个渲染帧读一次：面板会随窗口、路由、悬停缩放、淡入淡出变化
 export function getGlassPanels() {
   const out = []
@@ -47,7 +52,7 @@ export function getGlassPanels() {
     if (!p.el.isConnected) continue
     const r = p.el.getBoundingClientRect()
     if (r.width < 1 || r.height < 1) continue
-    const alpha = effectiveOpacity(p.el)
+    const alpha = glassAlpha(effectiveOpacity(p.el))
     if (alpha <= 0) continue
     out.push({ x: r.left, y: r.top, w: r.width, h: r.height, radius: Math.min(p.radius, r.width / 2, r.height / 2), open: p.open, alpha })
   }

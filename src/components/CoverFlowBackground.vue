@@ -1,5 +1,5 @@
 <template>
-  <div class="cover-flow-bg" ref="container" :style="{ opacity: visible ? 1 : 0 }">
+  <div class="cover-flow-bg" ref="container">
     <canvas ref="canvas"></canvas>
   </div>
 </template>
@@ -9,25 +9,26 @@ import { kickEnvelope } from '../utils/audioPulse';
 import GlassCompositor from '../utils/glassCompositor';
 
 /*
- * 播放背景（默认）：直接用封面当贴图流动，接口与 NewBgAlternative 一致。
- *   - 封面缩成 64×64 预模糊贴图，三层以不同速度旋转 + 两级流场扭曲后采样；
- *     颜色分布直接来自封面，不再提取色板（小面积的点缀色也能保留）。
- *   - 提饱和、按封面平均亮度自适应压暗、单像素亮度上限，保证白色歌词可读。
- *   - 底鼓（utils/kickDetector）来时色块边缘短暂变清晰。
- *   - 切歌两张贴图交叉淡化；1/4 分辨率渲染、30fps 上限。原生 WebGL，不依赖 three.js。
- * 参数来自 2026-12 本地对照页调出来的结果。
+ * 流动背景：待机和播放是同一块画布、同一套流动，只是颜色来源不同，用「封面混合度」在两者之间平滑过渡。
+ *   - 流动：三层以不同速度旋转 + 两级流场扭曲后采样；1/4 分辨率渲染、30fps 上限，原生 WebGL。
+ *   - 待机颜色（光谱单色系）：五个色块像一张抽象封面的构图，按冷夜的结构配色（深底、深浅不同的同色、
+ *     一块相近色、淡色亮点），基础色相随时间沿光谱走一圈、鲜艳度来回游走，各块之间错开一点（= 时间差）。
+ *     用 OKLCH 计算，任何色相下明暗一致。
+ *   - 播放颜色：封面缩成 64×64 预模糊贴图，颜色分布直接来自封面；切歌两张贴图交叉淡化。
+ *     底鼓（utils/kickDetector）来时色块边缘短暂变清晰。
+ *   - 开始 / 停止播放：形状和流动不中断，同一片流动的颜色从光谱色过渡到封面色，反之亦然。
+ *   - 统一后期：提饱和、亮封面自适应压暗、单像素亮度上限，保证白色歌词可读。
+ *   - glassCompositor：面板的玻璃效果画在这块画布里（见 utils/glassCompositor.js）。
+ * 参数来自 2026-12 的两个本地对照页。
  */
 const TUNING = {
   saturation: 1.05,
   brightness: 1.0,
-  speed: 0.4,
+  speed: 0.15,
   warp: 1.0,
   luminanceCap: 0.9,
   kickEdge: 0.4
 };
-// 待机（mode="spectral"）：不用封面，五个色块按冷夜的结构配色（深底、深浅不同的同色、一块相近色、淡色亮点），
-// 基础色相随时间沿光谱走一圈，各块之间差一点色相（= 时间差）。用 OKLCH 计算，任何色相下明暗一致。
-// 参数来自 2026-12 待机背景对照页。
 const SPECTRAL = {
   period: 60,      // 色相走完一圈的秒数
   hueStep: 8,      // 相邻色块的色相差（度）
@@ -42,17 +43,21 @@ const SPECTRAL = {
 };
 const DOWNSCALE = 4;
 const FRAME_INTERVAL = 1000 / 30;
-const CROSSFADE_MS = 1500;
+const CROSSFADE_MS = 1500;     // 切歌：新旧封面交叉淡化
+const COVER_FADE_S = 1.2;      // 开始 / 停止播放：光谱色 ↔ 封面色
 const TEX_SIZE = 64;
+const SPECTRAL_LUM = 0.3;      // 光谱色整体偏暗，用作自适应压暗的平均亮度（不触发压暗）
 
 const VERT = `attribute vec2 position; varying vec2 vUv;
 void main() { vUv = position * 0.5 + 0.5; gl_Position = vec4(position, 0.0, 1.0); }`;
 
 const FRAG = `precision highp float;
-// 封面模式：uTex / uPrev 是新旧两张封面；光谱模式（SPECTRAL）：uTex / uPrev 是两张色块遮罩
-uniform sampler2D uTex;
-uniform sampler2D uPrev;
-uniform float uMix;
+uniform sampler2D uTex;        // 当前封面
+uniform sampler2D uPrev;       // 上一张封面（切歌交叉淡化用）
+uniform sampler2D uMask;       // 待机色块遮罩：R/G/B = 大色块 / 中色块 / 斜带
+uniform sampler2D uMask2;      // 待机色块遮罩：R = 小亮点（其余为铺底）
+uniform float uMix;            // 新旧封面混合
+uniform float uCoverMix;       // 0 = 光谱色（待机），1 = 封面色（播放）
 uniform float uTime;
 uniform vec2 uResolution;
 uniform float uSat;
@@ -61,6 +66,13 @@ uniform float uWarp;
 uniform float uAvgLum;
 uniform float uCap;
 uniform float uEdge;
+uniform float uHue;
+uniform float uHueStep;
+uniform float uChromaMid;
+uniform float uChromaAmp;
+uniform float uChromaPhase;
+uniform float uGrad;
+uniform float uLift;
 varying vec2 vUv;
 
 vec3 permute(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
@@ -88,15 +100,6 @@ float snoise(vec2 v) {
 
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 
-#ifdef SPECTRAL
-uniform float uHue;
-uniform float uHueStep;
-uniform float uChromaMid;
-uniform float uChromaAmp;
-uniform float uChromaPhase;
-uniform float uGrad;
-uniform float uLift;
-
 // OKLCH → sRGB（感知均匀：走到任何色相，画面明暗都一致）
 vec3 oklch(float L, float C, float h) {
   float a = C * cos(h), b = C * sin(h);
@@ -122,10 +125,10 @@ vec3 spectral(float k, float g) {
   float chroma = uChromaMid + uChromaAmp * sin(uChromaPhase - k * 0.5);
   return oklch(L, C * chroma, h);
 }
-// 按遮罩把五个色块的颜色依次盖上去（边缘混合的是两个真实颜色，不会冒出中间色）
-vec3 sampleAt(sampler2D tex, vec2 uv) {
-  vec3 m = texture2D(uTex, uv).rgb;
-  float spot = texture2D(uPrev, uv).r;
+// 待机颜色：按遮罩把五个色块的颜色依次盖上去（边缘混合的是两个真实颜色，不会冒出中间色）
+vec3 spectralAt(vec2 uv) {
+  vec3 m = texture2D(uMask, uv).rgb;
+  float spot = texture2D(uMask2, uv).r;
   float g = uGrad * 0.25 * (uv.x - uv.y);
   vec3 col = spectral(0.0, g);
   col = mix(col, spectral(1.0, g), m.r);
@@ -135,14 +138,24 @@ vec3 sampleAt(sampler2D tex, vec2 uv) {
   sc += (1.0 - sc) * uLift;
   return mix(col, sc, spot);
 }
-#else
-vec3 sampleAt(sampler2D tex, vec2 uv) { return texture2D(tex, uv).rgb; }
-#endif
+// 播放颜色：封面；只有切歌交叉淡化的 1.5 秒里才采样旧封面
+vec3 coverAt(vec2 uv) {
+  vec3 c = texture2D(uTex, uv).rgb;
+  if (uMix < 0.999) c = mix(texture2D(uPrev, uv).rgb, c, uMix);
+  return c;
+}
+// 平时只算一种颜色来源，只有开始 / 停止播放的过渡里两种都算（统一变量分支，对所有像素一致）
+vec3 sampleAt(vec2 uv) {
+  if (uCoverMix >= 0.999) return coverAt(uv);
+  vec3 s = spectralAt(uv);
+  if (uCoverMix <= 0.001) return s;
+  return mix(s, coverAt(uv), uCoverMix);
+}
 
-vec3 field(sampler2D tex, vec2 w, float t) {
-  vec3 c1 = sampleAt(tex, rot(w * 0.62, t * 0.9) + 0.5);
-  vec3 c2 = sampleAt(tex, rot(w * 0.85 + vec2(0.18, -0.12), -t * 1.3 + 1.7) + 0.5);
-  vec3 c3 = sampleAt(tex, rot(w * 0.48 + vec2(-0.14, 0.2), t * 0.6 + 3.1) + 0.5);
+vec3 field(vec2 w, float t) {
+  vec3 c1 = sampleAt(rot(w * 0.62, t * 0.9) + 0.5);
+  vec3 c2 = sampleAt(rot(w * 0.85 + vec2(0.18, -0.12), -t * 1.3 + 1.7) + 0.5);
+  vec3 c3 = sampleAt(rot(w * 0.48 + vec2(-0.14, 0.2), t * 0.6 + 3.1) + 0.5);
   // 底鼓：色块之间的过渡带短暂变窄，边缘变清晰
   float e = 0.26 * uEdge;
   float n1 = 0.5 + 0.5 * snoise(w * 0.9 + vec2(t * 0.7, -t * 0.5) + 11.0);
@@ -161,12 +174,10 @@ void main() {
   vec2 r = vec2(snoise(w * 1.7 + vec2(3.1 + t * 1.3, 0.0)), snoise(w * 1.7 + vec2(0.0, -5.7 - t * 1.1)));
   w += 0.12 * uWarp * r;
 
-  // 只有切歌交叉淡化的 1.5 秒里才需要算旧封面，平时只算一份（uMix 是统一变量，分支对所有像素一致）
-  vec3 col = field(uTex, w, t);
-  if (uMix < 0.999) col = mix(field(uPrev, w, t), col, uMix);
+  vec3 col = field(w, t);
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(vec3(l), col, uSat);
-  // 亮封面整体多压一些（按封面平均亮度自适应），暗封面基本不动
+  // 亮封面整体多压一些（按平均亮度自适应），暗的基本不动
   col = max(col, 0.0) * uBright * mix(1.0, 0.72, smoothstep(0.35, 0.75, uAvgLum));
   col = col / (1.0 + col * 0.45);
   // 单像素亮度上限：只缩放亮度不改色相
@@ -178,23 +189,21 @@ void main() {
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
+const UNIFORMS = ['uTex', 'uPrev', 'uMask', 'uMask2', 'uMix', 'uCoverMix', 'uTime', 'uResolution', 'uSat', 'uBright',
+  'uWarp', 'uAvgLum', 'uCap', 'uEdge', 'uHue', 'uHueStep', 'uChromaMid', 'uChromaAmp', 'uChromaPhase', 'uGrad', 'uLift'];
+
+const ease = k => k * k * (3 - 2 * k);
+
 export default {
   name: 'CoverFlowBackground',
   props: {
-    visible: { type: Boolean, default: false },
     coverImage: { type: String, default: '' },
+    // 是否显示封面颜色（播放中 / 展开播放器）；false 时是待机的光谱色。封面加载好之前保持光谱色
+    coverActive: { type: Boolean, default: false },
     // 合成器模式：面板的玻璃效果画在这块画布里（见 utils/glassCompositor.js）
-    glassCompositor: { type: Boolean, default: false },
-    // cover：播放背景，用封面；spectral：待机背景，光谱单色系（见 SPECTRAL）
-    mode: { type: String, default: 'cover' }
+    glassCompositor: { type: Boolean, default: false }
   },
-  emits: ['ready', 'palette-ready', 'glass-failed', 'luminance'],
-  data() {
-    return {
-      // 是否已拿到过第一张封面；之前父层不显示本背景
-      paletteReady: false
-    };
-  },
+  emits: ['ready', 'glass-failed', 'luminance'],
   created() {
     // WebGL 对象和渲染状态都不需要响应式
     this.gl = null;
@@ -202,33 +211,31 @@ export default {
     this.uniforms = {};
     this.texCur = null;
     this.texPrev = null;
+    this.texMask = null;
+    this.texMask2 = null;
+    this.coverLoaded = false;
     this.lumCur = 0.3;
     this.lumPrev = 0.3;
     this.mixStart = -Infinity;
+    this.coverMix = 0;          // 当前的封面混合度（线性，着色器里再缓动）
     this.isPaused = false;
     this.animationId = null;
     this.lastRenderTime = 0;
     this.lastFrameTime = 0;
-    this.clock = 0;
+    this.clock = 0;             // 流动时钟（只在渲染时推进，暂停恢复后接着流）
+    this.spectralClock = 0;     // 光谱色游走的秒数（同上）
     this.frameCount = 0;
     this.extractToken = 0;
-    this.lyricDark = null;
     this.reportedLum = null;
     this.compositor = null;
     this.buffer = null;
     this.positionLoc = 0;
     this.sceneW = 1;
     this.sceneH = 1;
-    this.spectralClock = 0;   // 待机：只在渲染时累计的秒数，驱动色相和鲜艳度游走
-  },
-  computed: {
-    isSpectral() {
-      return this.mode === 'spectral';
-    }
   },
   watch: {
     coverImage(newCover, oldCover) {
-      if (!this.isSpectral && newCover && newCover !== oldCover) this.loadCover(newCover);
+      if (newCover && newCover !== oldCover) this.loadCover(newCover);
     },
     glassCompositor() {
       this.setupCompositor();
@@ -242,10 +249,8 @@ export default {
     window.addEventListener('resize', this.onResize);
     this.initGL();
     this.animate();
-    // 异步组件：父层挂载时的暂停调用会落空，就绪后交给父层重新决定是否渲染
     this.$emit('ready');
-    if (this.isSpectral) this.markReady();
-    else if (this.coverImage) this.loadCover(this.coverImage);
+    if (this.coverImage) this.loadCover(this.coverImage);
   },
   beforeUnmount() {
     this.pauseRendering();
@@ -256,8 +261,7 @@ export default {
       canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
     if (this.gl) {
-      this.gl.deleteTexture(this.texCur);
-      this.gl.deleteTexture(this.texPrev);
+      [this.texCur, this.texPrev, this.texMask, this.texMask2].forEach(t => this.gl.deleteTexture(t));
       this.gl.deleteProgram(this.program);
       if (this.compositor) this.compositor.dispose();
       const lose = this.gl.getExtension('WEBGL_lose_context');
@@ -286,8 +290,7 @@ export default {
       };
       const program = gl.createProgram();
       gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-      const frag = this.isSpectral ? FRAG.replace('precision highp float;', 'precision highp float;\n#define SPECTRAL') : FRAG;
-      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, frag));
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
       gl.linkProgram(program);
       gl.useProgram(program);
 
@@ -300,16 +303,16 @@ export default {
       this.buffer = buffer;
       this.positionLoc = position;
 
-      const names = ['uTex', 'uPrev', 'uMix', 'uTime', 'uResolution', 'uSat', 'uBright', 'uWarp', 'uAvgLum', 'uCap', 'uEdge',
-        'uHue', 'uHueStep', 'uChromaMid', 'uChromaAmp', 'uChromaPhase', 'uGrad', 'uLift'];
       this.uniforms = {};
-      names.forEach(n => { this.uniforms[n] = gl.getUniformLocation(program, n); });
+      UNIFORMS.forEach(n => { this.uniforms[n] = gl.getUniformLocation(program, n); });
 
       this.gl = gl;
       this.program = program;
       this.texCur = this.createTexture();
       this.texPrev = this.createTexture();
-      if (this.isSpectral) this.uploadMasks();
+      this.texMask = this.createTexture();
+      this.texMask2 = this.createTexture();
+      this.uploadMasks();
       this.compositor = null;
       this.setupCompositor();
       this.onResize();
@@ -343,8 +346,8 @@ export default {
       return tex;
     },
 
-    // 待机的色块遮罩：像一张抽象封面的构图。texCur 的 R/G/B = 大色块 / 中色块 / 斜带，
-    // texPrev 的 R = 小亮点，其余是铺底。边缘只轻微柔化，流动起来和真实封面一样有块面和边界感
+    // 待机的色块遮罩：像一张抽象封面的构图。texMask 的 R/G/B = 大色块 / 中色块 / 斜带，
+    // texMask2 的 R = 小亮点，其余是铺底。边缘只轻微柔化，流动起来和真实封面一样有块面和边界感
     uploadMasks() {
       const gl = this.gl;
       const draw = (fn) => {
@@ -364,11 +367,10 @@ export default {
         g.fillStyle = '#00f'; g.save(); g.translate(40, 46); g.rotate(-0.75); g.fillRect(-30, -5.5, 60, 11); g.restore();
       });
       const spot = draw(g => { g.fillStyle = '#f00'; g.beginPath(); g.ellipse(51, 40, 6.5, 5.5, 0, 0, Math.PI * 2); g.fill(); });
-      gl.bindTexture(gl.TEXTURE_2D, this.texCur);
+      gl.bindTexture(gl.TEXTURE_2D, this.texMask);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, mask);
-      gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+      gl.bindTexture(gl.TEXTURE_2D, this.texMask2);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, spot);
-      this.mixStart = -Infinity;
     },
 
     // 封面 → 64×64 预模糊小图（贴图的双线性插值本身就是大半径模糊）
@@ -411,27 +413,25 @@ export default {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, canvas);
         this.lumPrev = this.lumCur;
         this.lumCur = avgLum;
-        // 正在显示时交叉淡化（切歌）；暂停中或第一次直接到位并补画一帧，免得显示出来时还是旧画面
-        if (this.isPaused || !this.paletteReady) {
+        // 封面色正显示着时交叉淡化（切歌）；还没显示封面色、或暂停中时直接到位
+        if (!this.coverLoaded || this.coverMix <= 0.001 || this.isPaused) {
           this.mixStart = -Infinity;
-          this.render(performance.now());
+          if (this.isPaused) this.render(performance.now());
         } else {
           this.mixStart = performance.now();
         }
-        this.markReady();
+        this.coverLoaded = true;
       };
       img.onerror = (error) => {
         if (token !== this.extractToken) return;
         console.error('[CoverFlowBackground] Failed to load cover image:', error);
-        this.markReady();
       };
       img.src = url;
     },
 
-    markReady() {
-      if (this.paletteReady) return;
-      this.paletteReady = true;
-      this.$emit('palette-ready');
+    // 封面混合度的目标：要显示封面色、且封面已经加载好
+    coverTarget() {
+      return this.coverActive && this.coverLoaded ? 1 : 0;
     },
 
     render(now) {
@@ -448,7 +448,7 @@ export default {
       let targetH = canvas.height;
       if (this.compositor) {
         this.syncCanvasSize(canvas);
-        // 场景照旧按 1/4 分辨率画进离屏纹理，合成时再叠上面板的玻璃
+        // 场景按 1/4 分辨率画进离屏纹理，合成时再叠上面板的玻璃
         this.compositor.beginScene(this.sceneW, this.sceneH);
         targetW = this.sceneW;
         targetH = this.sceneH;
@@ -456,36 +456,38 @@ export default {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, canvas.width, canvas.height);
       }
+      [[this.texCur, 'uTex'], [this.texPrev, 'uPrev'], [this.texMask, 'uMask'], [this.texMask2, 'uMask2']].forEach(([tex, name], i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(u[name], i);
+      });
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texCur);
-      gl.uniform1i(u.uTex, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
-      gl.uniform1i(u.uPrev, 1);
+
       const k = Math.min(1, Math.max(0, (now - this.mixStart) / CROSSFADE_MS));
-      const eased = k * k * (3 - 2 * k);
-      gl.uniform1f(u.uMix, eased);
-      gl.uniform1f(u.uAvgLum, this.lumPrev + (this.lumCur - this.lumPrev) * eased);
+      const swapEased = ease(k);
+      const coverEased = ease(this.coverMix);
+      const coverLum = this.lumPrev + (this.lumCur - this.lumPrev) * swapEased;
+      gl.uniform1f(u.uMix, swapEased);
+      gl.uniform1f(u.uCoverMix, coverEased);
+      gl.uniform1f(u.uAvgLum, SPECTRAL_LUM + (coverLum - SPECTRAL_LUM) * coverEased);
       gl.uniform1f(u.uTime, this.clock);
       gl.uniform2f(u.uResolution, window.innerWidth, window.innerHeight);
       gl.uniform1f(u.uSat, TUNING.saturation);
       gl.uniform1f(u.uBright, TUNING.brightness);
       gl.uniform1f(u.uWarp, TUNING.warp);
       gl.uniform1f(u.uCap, TUNING.luminanceCap);
-      gl.uniform1f(u.uEdge, this.isSpectral ? 0 : Math.min(1, kickEnvelope(now / 1000) * TUNING.kickEdge));
-      if (this.isSpectral) {
-        const sec = this.spectralClock;
-        gl.uniform1f(u.uHue, SPECTRAL.startHue + sec / SPECTRAL.period);
-        gl.uniform1f(u.uHueStep, SPECTRAL.hueStep);
-        gl.uniform1f(u.uChromaMid, (SPECTRAL.chromaMin + SPECTRAL.chromaMax) / 2);
-        gl.uniform1f(u.uChromaAmp, (SPECTRAL.chromaMax - SPECTRAL.chromaMin) / 2);
-        gl.uniform1f(u.uChromaPhase, (2 * Math.PI * sec) / SPECTRAL.chromaPeriod);
-        gl.uniform1f(u.uGrad, SPECTRAL.grad);
-        gl.uniform1f(u.uLift, SPECTRAL.lift);
-      }
+      gl.uniform1f(u.uEdge, coverEased * Math.min(1, kickEnvelope(now / 1000) * TUNING.kickEdge));
+      const sec = this.spectralClock;
+      gl.uniform1f(u.uHue, SPECTRAL.startHue + sec / SPECTRAL.period);
+      gl.uniform1f(u.uHueStep, SPECTRAL.hueStep);
+      gl.uniform1f(u.uChromaMid, (SPECTRAL.chromaMin + SPECTRAL.chromaMax) / 2);
+      gl.uniform1f(u.uChromaAmp, (SPECTRAL.chromaMax - SPECTRAL.chromaMin) / 2);
+      gl.uniform1f(u.uChromaPhase, (2 * Math.PI * sec) / SPECTRAL.chromaPeriod);
+      gl.uniform1f(u.uGrad, SPECTRAL.grad);
+      gl.uniform1f(u.uLift, SPECTRAL.lift);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // 每秒从实际画面采样一次亮度，供沉浸歌词判断用深色还是浅色字（读当前绑定的目标：合成模式下是小的场景纹理）
+      // 每秒从实际画面采样一次亮度（读当前绑定的目标：合成模式下是小的场景纹理），父层据此切换界面字色
       if (++this.frameCount % 30 === 1) this.sampleLuminance(targetW, targetH);
       if (this.compositor) this.compositor.composite(canvas);
     },
@@ -506,14 +508,6 @@ export default {
       if (this.reportedLum === null || Math.abs(lum - this.reportedLum) > 0.02) {
         this.reportedLum = lum;
         this.$emit('luminance', lum);
-        // 播放背景的亮度进 store（界面字色、沉浸歌词都用）；待机背景只发事件，由父层自己处理
-        if (!this.isSpectral) this.$store.commit('SetMusicBgLuminance', lum);
-      }
-      if (this.isSpectral) return;
-      const isDark = lum < 0.58;
-      if (isDark !== this.lyricDark) {
-        this.lyricDark = isDark;
-        this.$store.commit('SetLyricDarkMode', isDark);
       }
     },
 
@@ -523,10 +517,14 @@ export default {
       const now = performance.now();
       if (now - this.lastRenderTime < FRAME_INTERVAL) return;
       // 只在渲染时推进时间：暂停恢复后画面接着流，不会跳
-      const dt = this.lastFrameTime ? Math.min(100, now - this.lastFrameTime) : 0;
+      const dt = this.lastFrameTime ? Math.min(100, now - this.lastFrameTime) / 1000 : 0;
       this.lastFrameTime = now;
-      this.clock += (dt / 1000) * TUNING.speed;
-      this.spectralClock += dt / 1000;
+      this.clock += dt * TUNING.speed;
+      this.spectralClock += dt;
+      // 光谱色 ↔ 封面色：按时间线性逼近目标，着色器里再缓动
+      const target = this.coverTarget();
+      const step = dt / COVER_FADE_S;
+      this.coverMix = target > this.coverMix ? Math.min(target, this.coverMix + step) : Math.max(target, this.coverMix - step);
       this.lastRenderTime = now - ((now - this.lastRenderTime) % FRAME_INTERVAL);
       this.render(now);
     },
@@ -543,6 +541,9 @@ export default {
       if (!this.isPaused) return;
       this.isPaused = false;
       this.lastFrameTime = 0;
+      // 暂停期间（看不见）播放状态可能变了：颜色直接到位，再按当前状态立刻画一帧
+      this.coverMix = this.coverTarget();
+      this.render(performance.now());
       this.animate();
     },
 
@@ -580,10 +581,8 @@ export default {
 
     onContextRestored() {
       this.initGL();
-      if (!this.isSpectral && this.coverImage) {
-        this.paletteReady = false;
-        this.loadCover(this.coverImage);
-      }
+      this.coverLoaded = false;
+      if (this.coverImage) this.loadCover(this.coverImage);
       if (!this.isPaused) this.animate();
     }
   }
@@ -601,7 +600,6 @@ export default {
   height: 100lvh;
   z-index: 0;
   pointer-events: none;
-  transition: opacity 0.8s ease-in-out;
   transform: scale(1.25);
   transform-origin: center center;
   background: #141418;
