@@ -9,7 +9,7 @@
           <div class="dl-glass-shine"></div>
           <div class="dl-glass-content">
           <div class="popup-header">
-            <span class="popup-title">下载歌曲</span>
+            <span class="popup-title">{{ $t('dl.title') }}</span>
             <div class="popup-close" @click="close">
               <i class="fa fa-times"></i>
             </div>
@@ -20,12 +20,12 @@
           </div>
 
           <div class="max-quality-tip" v-if="maxLevelLabel">
-            <span>本曲最高音质：{{ maxLevelLabel }}</span>
+            <span>{{ $t('dl.maxQuality', { label: maxLevelLabel }) }}</span>
           </div>
 
           <!-- 选择质量和格式 -->
           <div v-if="!failInfo" class="select-section">
-            <div class="section-label">格式</div>
+            <div class="section-label">{{ $t('dl.format') }}</div>
             <div class="format-tabs">
               <div
                 v-for="f in formats"
@@ -33,10 +33,10 @@
                 class="format-tab"
                 :class="{ active: selectedFormat === f.key, unavailable: !isFormatAvailable(f.key) }"
                 @click="switchFormat(f.key)"
-              >{{ f.label }}</div>
+              >{{ $t(f.label) }}</div>
             </div>
 
-            <div class="section-label">音质</div>
+            <div class="section-label">{{ $t('dl.quality') }}</div>
             <div class="level-list">
               <div
                 v-for="opt in currentLevels"
@@ -48,17 +48,17 @@
                 <div class="level-radio"><span v-if="selectedLevel === opt.level"></span></div>
                 <div class="level-info">
                   <div class="level-name">
-                    {{ opt.name }}
-                    <span v-if="opt.level === maxLevel" class="max-badge">最高</span>
+                    {{ $t(opt.name) }}
+                    <span v-if="opt.level === maxLevel" class="max-badge">{{ $t('dl.best') }}</span>
                   </div>
-                  <div class="level-desc">{{ isLevelAvailable(opt.level) ? opt.desc : '该歌曲无此音质资源' }}</div>
+                  <div class="level-desc">{{ isLevelAvailable(opt.level) ? $t(opt.desc) : $t('dl.unavailable') }}</div>
                 </div>
               </div>
             </div>
 
             <button class="download-btn neon-btn neon-btn--primary" @click="confirmDownload" :disabled="checking">
               <i class="fa" :class="checking ? 'fa-spinner fa-spin' : 'fa-download'"></i>
-              {{ checking ? '正在检查资源...' : '开始下载' }}
+              {{ checking ? $t('dl.checking') : $t('dl.start') }}
             </button>
           </div>
 
@@ -66,24 +66,24 @@
           <div v-else class="fail-section">
             <div class="fail-icon"><i class="fa fa-exclamation-circle"></i></div>
             <template v-if="failInfo.type === 'mismatch'">
-              <div class="fail-title">没有「{{ requestedLabel }}」的资源</div>
+              <div class="fail-title">{{ $t('dl.noResource', { label: requestedLabel }) }}</div>
               <div class="fail-desc">
-                该歌曲实际可下载的音质为：<b>{{ actualLabel }}</b><br />
-                是否重新选择质量和格式？
+                {{ $t('dl.actualIs') }}<b>{{ actualLabel }}</b><br />
+                {{ $t('dl.reselectAsk') }}
               </div>
               <div class="fail-actions">
-                <button class="neon-btn neon-btn--secondary" @click="failInfo = null">重新选择</button>
+                <button class="neon-btn neon-btn--secondary" @click="failInfo = null">{{ $t('dl.reselect') }}</button>
                 <button class="neon-btn neon-btn--primary" @click="downloadAnyway" :disabled="checking">
-                  下载可用音质
+                  {{ $t('dl.downloadAvailable') }}
                 </button>
               </div>
             </template>
             <template v-else>
-              <div class="fail-title">暂时无法获取该歌曲的下载资源</div>
-              <div class="fail-desc">可能是所选质量/格式没有对应资源，是否重新选择？</div>
+              <div class="fail-title">{{ $t('dl.failTitle') }}</div>
+              <div class="fail-desc">{{ $t('dl.failDesc') }}</div>
               <div class="fail-actions">
-                <button class="neon-btn neon-btn--secondary" @click="close">取消</button>
-                <button class="neon-btn neon-btn--primary" @click="failInfo = null">重新选择</button>
+                <button class="neon-btn neon-btn--secondary" @click="close">{{ $t('common.cancel') }}</button>
+                <button class="neon-btn neon-btn--primary" @click="failInfo = null">{{ $t('dl.reselect') }}</button>
               </div>
             </template>
           </div>
@@ -117,14 +117,17 @@
 <script>
 import { baseUrl, apiClient } from '../api/http'
 import { ElMessage } from 'element-plus/es/components/message'
+import { t } from '../i18n'
 
+// 各音质挡位的完整名称（词典 key：dl.label.<level>）
 const LEVEL_LABELS = {
-  standard: 'MP3 标准 128kbps',
-  higher: 'MP3 较高 192kbps',
-  exhigh: 'MP3 极高 320kbps',
-  lossless: 'FLAC 无损',
-  hires: 'FLAC Hi-Res'
+  standard: true,
+  higher: true,
+  exhigh: true,
+  lossless: true,
+  hires: true
 }
+const levelLabel = level => t('dl.label.' + level)
 
 // 音质从高到低，用于找最高可下挡位
 const LEVEL_ORDER = ['hires', 'lossless', 'exhigh', 'higher', 'standard']
@@ -158,18 +161,18 @@ export default {
   data() {
     return {
       formats: [
-        { key: 'mp3', label: 'MP3' },
-        { key: 'flac', label: 'FLAC 无损' }
+        { key: 'mp3', label: 'dl.format.mp3' },
+        { key: 'flac', label: 'dl.flacLossless' }
       ],
       levelsByFormat: {
         mp3: [
-          { level: 'standard', name: '标准', desc: '128kbps · 体积小' },
-          { level: 'higher', name: '较高', desc: '192kbps · 均衡' },
-          { level: 'exhigh', name: '极高', desc: '320kbps · 推荐' }
+          { level: 'standard', name: 'dl.level.standard', desc: 'dl.desc.standard' },
+          { level: 'higher', name: 'dl.level.higher', desc: 'dl.desc.higher' },
+          { level: 'exhigh', name: 'dl.level.exhigh', desc: 'dl.desc.exhigh' }
         ],
         flac: [
-          { level: 'lossless', name: '无损', desc: 'FLAC · CD 级音质，体积较大' },
-          { level: 'hires', name: 'Hi-Res', desc: 'FLAC 24bit · 高解析度，体积最大' }
+          { level: 'lossless', name: 'dl.level.lossless', desc: 'dl.desc.lossless' },
+          { level: 'hires', name: 'dl.level.hires', desc: 'dl.desc.hires' }
         ]
       },
       selectedFormat: 'mp3',
@@ -188,18 +191,18 @@ export default {
       return this.levelsByFormat[this.selectedFormat] || []
     },
     maxLevelLabel() {
-      return this.maxLevel ? LEVEL_LABELS[this.maxLevel] : null
+      return this.maxLevel ? levelLabel(this.maxLevel) : null
     },
     requestedLabel() {
-      return LEVEL_LABELS[this.selectedLevel] || this.selectedLevel
+      return LEVEL_LABELS[this.selectedLevel] ? levelLabel(this.selectedLevel) : this.selectedLevel
     },
     actualLabel() {
       const actual = this.failInfo && this.failInfo.actual
-      if (!actual) return '未知'
+      if (!actual) return this.$t('dl.unknown')
       // 后端会尽量返回实际的音质等级，优先用它
-      if (actual.level && LEVEL_LABELS[actual.level]) return LEVEL_LABELS[actual.level]
-      if (!actual.format) return '未知'
-      if (actual.format === 'flac') return 'FLAC 无损'
+      if (actual.level && LEVEL_LABELS[actual.level]) return levelLabel(actual.level)
+      if (!actual.format) return this.$t('dl.unknown')
+      if (actual.format === 'flac') return this.$t('dl.flacLossless')
       const kbps = actual.br ? Math.round(actual.br / 1000) : null
       return kbps ? `MP3 ${kbps}kbps` : 'MP3'
     }
@@ -300,7 +303,7 @@ export default {
         if (res.data.code === 200 && data && data.available) {
           if (data.matched) {
             this.triggerDownload()
-            ElMessage.success('开始下载...')
+            ElMessage.success(this.$t('dl.started'))
             this.close()
           } else {
             // 有资源但音质不满足所选挡位，询问是否重选
@@ -318,7 +321,7 @@ export default {
     },
     downloadAnyway() {
       this.triggerDownload()
-      ElMessage.success('开始下载...')
+      ElMessage.success(this.$t('dl.started'))
       this.close()
     },
     async triggerDownload() {
@@ -358,7 +361,7 @@ export default {
         key: ++downloadKeySeq,
         filename,
         percent: null,
-        metaText: '连接中...',
+        metaText: this.$t('dl.connecting'),
         done: false
       }
       this.activeDownloads.push(entry)
@@ -404,7 +407,7 @@ export default {
 
         entry.done = true
         entry.percent = 100
-        entry.metaText = `已完成 · ${formatBytes(received)}`
+        entry.metaText = this.$t('dl.done', { size: formatBytes(received) })
         removeEntry(3000)
       } catch (err) {
         // 失败就撤掉进度条，由调用方回退到服务器代理下载

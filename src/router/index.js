@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message'
+import { t } from '../i18n'
 import {
   refreshLocalSession,
   setLocalAuthFailureHandler
@@ -125,7 +126,7 @@ const beginLocalRelogin = ({ redirect, navigate = true } = {}) => {
   const now = Date.now()
   if (now - lastExpiryNoticeAt > 3000) {
     lastExpiryNoticeAt = now
-    ElMessage.warning('登录已过期，请重新登录')
+    ElMessage.warning(t('login.expired'))
   }
 
   const target = loginLocation(returnPath)

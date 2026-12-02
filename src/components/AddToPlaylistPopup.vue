@@ -11,24 +11,24 @@
         <div class="atp-glass-shine"></div>
         <div class="atp-glass-content">
         <div class="popup-header">
-          <span class="popup-title">添加到歌单</span>
+          <span class="popup-title">{{ $t('add.title') }}</span>
           <div class="popup-close" @click="close">
             <i class="fa fa-times"></i>
           </div>
         </div>
 
         <div class="popup-source-switch neon-seg" v-if="hasNetease && hasLocal">
-          <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">网易云</button>
-          <button :class="{ active: source === 'local' }" @click="switchSource('local')">本地</button>
+          <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
+          <button :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
         </div>
 
         <div class="create-new">
           <input 
             v-model="newPlaylistName" 
-            placeholder="新建歌单"
+            :placeholder="$t('common.newPlaylist')"
             @keyup.enter="createAndAdd"
           />
-          <button class="neon-btn neon-btn--primary" @click="createAndAdd" :disabled="!newPlaylistName.trim()" aria-label="新建并添加">
+          <button class="neon-btn neon-btn--primary" @click="createAndAdd" :disabled="!newPlaylistName.trim()" :aria-label="$t('add.createAndAdd')">
             <i class="fa fa-plus"></i>
           </button>
         </div>
@@ -42,12 +42,12 @@
           >
             <div class="playlist-cover" :style="{ backgroundImage: `url(${thumb(playlist.cover || defaultCover, 100)})` }"></div>
             <div class="playlist-name">{{ playlist.name }}</div>
-            <div class="playlist-count">{{ playlist.song_count }} 首</div>
+            <div class="playlist-count">{{ $t('common.songCount', { n: playlist.song_count }) }}</div>
           </div>
         </div>
         
         <div class="empty-state" v-else>
-          <p>还没有歌单，新建一个吧</p>
+          <p>{{ $t('add.empty') }}</p>
         </div>
         </div>
       </div>
@@ -137,7 +137,7 @@ export default {
             await this.addToPlaylist({ id: newId, name: this.newPlaylistName.trim() })
             this.newPlaylistName = ''
           } else {
-            ElMessage.error(res.data.msg || '创建歌单失败')
+            ElMessage.error(res.data.msg || this.$t('add.createFailed'))
           }
           return
         }
@@ -149,12 +149,12 @@ export default {
           this.newPlaylistName = ''
         }
       } catch (err) {
-        ElMessage.error('创建歌单失败')
+        ElMessage.error(this.$t('add.createFailed'))
       }
     },
     async addToPlaylist(playlist) {
       if (!this.song || !this.song.id) {
-        ElMessage.error('歌曲信息不完整')
+        ElMessage.error(this.$t('add.incomplete'))
         return
       }
 
@@ -162,22 +162,22 @@ export default {
         if (this.source === 'netease') {
           const res = await addTracksToNeteasePlaylist(playlist.id, this.song.id)
           if (res.data.code === 200 || res.data.body?.code === 200) {
-            ElMessage.success(`已添加到「${playlist.name}」`)
+            ElMessage.success(this.$t('add.added', { name: playlist.name }))
             this.close()
           } else if (res.data.code === 502) {
-            ElMessage.warning('歌曲已在该歌单中')
+            ElMessage.warning(this.$t('add.exists'))
           } else {
-            ElMessage.error(res.data.msg || res.data.message || '添加失败')
+            ElMessage.error(res.data.msg || res.data.message || this.$t('add.failed'))
           }
           return
         }
         const res = await addSongToPlaylist(playlist.id, this.song)
         if (res.data.code === 200) {
-          ElMessage.success(`已添加到「${playlist.name}」`)
+          ElMessage.success(this.$t('add.added', { name: playlist.name }))
           this.close()
         }
       } catch (err) {
-        ElMessage.error('添加失败')
+        ElMessage.error(this.$t('add.failed'))
       }
     },
     close() {

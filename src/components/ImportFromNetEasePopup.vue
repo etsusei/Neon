@@ -4,7 +4,7 @@
       <div v-if="show" class="import-overlay" @click.self="close">
         <div class="import-popup">
           <div class="popup-header">
-            <span class="popup-title">从网易云导入</span>
+            <span class="popup-title">{{ $t('import.title') }}</span>
             <div class="popup-close" @click="close">
               <i class="fa fa-times"></i>
             </div>
@@ -14,17 +14,17 @@
           <div class="search-section">
             <input 
               v-model="userId" 
-              placeholder="输入网易云用户ID"
+              :placeholder="$t('import.uidPlaceholder')"
               @keyup.enter="searchPlaylists"
             />
             <button class="neon-btn neon-btn--primary" @click="searchPlaylists" :disabled="!userId.trim() || searching">
               <i class="fa" :class="searching ? 'fa-spinner fa-spin' : 'fa-search'"></i>
-              {{ searching ? '查询中...' : '查询' }}
+              {{ searching ? $t('import.searching') : $t('import.search') }}
             </button>
           </div>
           
           <div class="hint">
-            在网易云音乐中打开用户主页，URL中的数字就是用户ID
+            {{ $t('import.hint') }}
           </div>
           
           <!-- 歌单列表 -->
@@ -32,7 +32,7 @@
             <div class="select-bar">
               <label class="checkbox-label">
                 <input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll" />
-                全选 ({{ selectedIds.length }}/{{ playlists.length }})
+                {{ $t('import.selectAll', { n: selectedIds.length, total: playlists.length }) }}
               </label>
             </div>
             
@@ -53,24 +53,24 @@
                 <div class="playlist-cover" :style="{ backgroundImage: `url(${thumb(playlist.coverImgUrl, 100)})` }"></div>
                 <div class="playlist-info">
                   <div class="playlist-name">{{ playlist.name }}</div>
-                  <div class="playlist-meta">{{ playlist.trackCount }} 首</div>
+                  <div class="playlist-meta">{{ $t('common.songCount', { n: playlist.trackCount }) }}</div>
                 </div>
               </div>
             </div>
           </div>
           
           <div class="empty-state" v-else-if="searched && !searching">
-            <p>未找到歌单或该用户没有公开歌单</p>
+            <p>{{ $t('import.empty') }}</p>
           </div>
           
           <!-- 导入按钮 -->
           <div class="action-bar" v-if="playlists.length > 0">
             <div class="progress-info" v-if="importing">
               <div class="progress-text">
-                正在导入: {{ currentPlaylistName }}
+                {{ $t('import.importing', { name: currentPlaylistName }) }}
               </div>
               <div class="progress-detail">
-                歌单 {{ importProgress + 1 }}/{{ selectedIds.length }} · 歌曲 {{ songProgress }}/{{ songTotal }}
+                {{ $t('import.progress', { i: importProgress + 1, n: selectedIds.length, s: songProgress, total: songTotal }) }}
               </div>
             </div>
             <button 
@@ -79,7 +79,7 @@
               :disabled="selectedIds.length === 0 || importing"
             >
               <i class="fa" :class="importing ? 'fa-spinner fa-spin' : 'fa-download'"></i>
-              {{ importing ? '导入中...' : `导入选中 (${selectedIds.length})` }}
+              {{ importing ? $t('import.importingBtn') : $t('import.importSelected', { n: selectedIds.length }) }}
             </button>
           </div>
         </div>
@@ -139,7 +139,7 @@ export default {
         }
       } catch (err) {
         console.error('Search error:', err)
-        ElMessage.error('查询失败，请检查用户ID')
+        ElMessage.error(this.$t('import.searchFailed'))
       } finally {
         this.searching = false
         this.searched = true
@@ -229,12 +229,12 @@ export default {
           this.importProgress++
         }
         
-        ElMessage.success(`成功导入 ${this.importProgress} 个歌单`)
+        ElMessage.success(this.$t('import.done', { n: this.importProgress }))
         this.$emit('imported')
         this.close()
       } catch (err) {
         console.error('Import error:', err)
-        ElMessage.error('导入失败')
+        ElMessage.error(this.$t('import.failed'))
       } finally {
         this.importing = false
       }

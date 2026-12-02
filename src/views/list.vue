@@ -9,11 +9,11 @@
       :description="detail"
     />
     <div class="list-section">
-      <list-row :tracks="songlist" :editable="canEdit" :skeleton="songlist.length || noMore ? 0 : 10" @remove-track="removeTrack"/>
+      <list-row :tracks="songlist" :editable="canEdit" :skeleton="songlist.length || noMore ? 0 : skeletonRows" @remove-track="removeTrack"/>
       <!-- 懒加载哨兵：滚动接近底部时触发加载下一批 -->
       <div ref="sentinel" class="load-sentinel">
-        <span v-if="loading">加载中…</span>
-        <span v-else-if="noMore && songlist && songlist.length">已全部加载</span>
+        <span v-if="loading">{{ $t('common.loading') }}</span>
+        <span v-else-if="noMore && songlist && songlist.length">{{ $t('common.allLoaded') }}</span>
       </div>
     </div>
   </div>
@@ -26,6 +26,7 @@ import { getPlayListInfo, getSongsDetailChunk, mergePrivileges } from "../api/ne
 import { removeTracksFromNeteasePlaylist } from "../api/neteaseUserApi";
 import { isNeteaseLoggedIn, getNeteaseProfile } from "../utils/neteaseAuth";
 import { thumb } from "../utils/imgThumb";
+import { getSkeletonCount } from "../utils/skeletonCount";
 import { ElMessage } from "element-plus/es/components/message";
 import { ElMessageBox } from "element-plus/es/components/message-box";
 
@@ -54,6 +55,11 @@ export default {
     };
   },
   computed: {
+    // 骨架行数：歌单详情到了就按真实歌曲数（最多 10）；之前按"我的歌单"记下的数量，没有记录就 10 行
+    skeletonRows() {
+      if (this.songs) return Math.min(this.songs.length, 10);
+      return getSkeletonCount(`playlist:netease:${this.listId}`, 10, 10);
+    },
     // 网易云登录且是自己创建的歌单才能删歌
     canEdit() {
       if (!this.creatorId || !isNeteaseLoggedIn()) return false;
@@ -85,9 +91,9 @@ export default {
     // 从自己的网易云歌单里删除歌曲（确认弹窗风格与本地歌单一致）
     async removeTrack(track) {
       try {
-        await ElMessageBox.confirm(`确定要从歌单中移除「${track.name}」吗？`, "移除歌曲", {
-          confirmButtonText: "移除",
-          cancelButtonText: "取消",
+        await ElMessageBox.confirm(this.$t('list.removeConfirm', { name: track.name }), this.$t('list.removeTitle'), {
+          confirmButtonText: this.$t('list.removeOk'),
+          cancelButtonText: this.$t('common.cancel'),
           type: "warning",
           // 不锁定页面滚动：锁定会让 body 滚动条消失、视口变宽，居中的播放器控件会跳动
           lockScroll: false,
@@ -102,13 +108,13 @@ export default {
             this.songs.splice(idx, 1);
             if (idx < this.loadedCount) this.loadedCount--;
           }
-          ElMessage.success("已移除");
+          ElMessage.success(this.$t('list.removed'));
         } else {
-          ElMessage.error(res.data.msg || res.data.message || "移除失败");
+          ElMessage.error(res.data.msg || res.data.message || this.$t('list.removeFailed'));
         }
       } catch (err) {
         if (err !== "cancel") {
-          ElMessage.error("移除失败");
+          ElMessage.error(this.$t('list.removeFailed'));
         }
       }
     },

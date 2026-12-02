@@ -28,6 +28,7 @@ import store from './store'
 import { liquidGlassDirective } from './utils/liquidGlass'
 import { scrollFadeDirective } from './utils/scrollFade'
 import { bgFadeDirective } from './utils/bgFade'
+import { i18nPlugin } from './i18n'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
@@ -35,6 +36,7 @@ import AdminPreset from './theme/adminPreset'
 import 'primeicons/primeicons.css'
 
 createApp(App)
+  .use(i18nPlugin)
   .use(router)
   .use(store)
   .use(PrimeVue, {

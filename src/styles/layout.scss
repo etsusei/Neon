@@ -44,7 +44,7 @@ body {
 }
 
 body {
-  font-family: "DM Sans", sans-serif;
+  font-family: var(--font-ui);
   display: flex;
   justify-content: center;
   background-color: #000;
@@ -71,7 +71,7 @@ body {
     optgroup,
     select,
     textarea {
-      font-family: "DM Sans", sans-serif;
+      font-family: var(--font-ui);
     }
   }
 

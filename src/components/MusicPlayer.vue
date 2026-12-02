@@ -1,11 +1,11 @@
 ﻿<template>
   <div class="playerwarper" :class="{ 'is-expanded': isPlayerExpanded }">
     <!-- 展开态顶部：下拉收起指示条 + 播放队列按钮（仅移动端展开时渲染） -->
-    <button v-if="isPlayerExpanded" type="button" class="collapse-btn" aria-label="收起播放器" @click.stop="collapsePlayer">
+    <button v-if="isPlayerExpanded" type="button" class="collapse-btn" :aria-label="$t('player.collapse')" @click.stop="collapsePlayer">
       <div class="collapse-indicator"></div>
     </button>
-    <div v-if="isPlayerExpanded" class="expanded-player-title">正在播放</div>
-    <button v-if="isPlayerExpanded" type="button" class="expanded-queue-btn" aria-label="打开播放队列" @click.stop="openPlaylist(null)">
+    <div v-if="isPlayerExpanded" class="expanded-player-title">{{ $t('player.nowPlaying') }}</div>
+    <button v-if="isPlayerExpanded" type="button" class="expanded-queue-btn" :aria-label="$t('player.openQueue')" @click.stop="openPlaylist(null)">
       <player-icon name="queue" />
     </button>
 
@@ -140,12 +140,8 @@ export default {
       return this.$store.state.playback.shuffledIndices;
     },
     playModeTitle() {
-      const titles = {
-        'sequence': 'Sequence',
-        'shuffle': 'Shuffle',
-        'repeat-one': 'Repeat One'
-      };
-      return titles[this.playMode] || 'Sequence';
+      const mode = ['sequence', 'shuffle', 'repeat-one'].includes(this.playMode) ? this.playMode : 'sequence';
+      return this.$t('player.mode.' + mode);
     }
   },
   watch: {
@@ -380,7 +376,7 @@ export default {
         if (res.data && res.data.url) {
           // 网易云登录的非会员播 VIP 歌时拿到的是试听片段，如实提示
           if (res.data.playInfo && res.data.playInfo.trial) {
-            ElMessage.warning("当前账号非会员，播放 30 秒试听片段");
+            ElMessage.warning(this.$t('player.trial'));
           }
           this.audio.src = res.data.url;
           this.skipFailedCount = 0;
@@ -412,13 +408,13 @@ export default {
           }, 300);
         } else {
            console.error("Invalid API response structure:", res.data);
-           ElMessage.error(res.data.msg || "Failed to play song");
+           ElMessage.error(res.data.msg || this.$t('player.playFailed'));
            this.isTimerPlaying = false;
            this.autoSkipFailed();
         }
       }).catch(err => {
          console.error(err);
-         ElMessage.error("Network error");
+         ElMessage.error(this.$t('common.networkError'));
          this.isTimerPlaying = false;
          this.autoSkipFailed();
       });
@@ -432,7 +428,7 @@ export default {
         }, 500);
       } else {
         console.error("All tracks failed to load");
-        ElMessage.error("All tracks failed to play");
+        ElMessage.error(this.$t('player.allFailed'));
         this.skipFailedCount = 0;
       }
     },
@@ -461,7 +457,7 @@ export default {
     },
     openAddToPlaylist() {
       if (!this.currentTrack || !this.currentTrack.id) {
-        ElMessage.warning("当前没有正在播放的歌曲");
+        ElMessage.warning(this.$t('player.nothingPlaying'));
         return;
       }
       this.showAddToPlaylist = true;
@@ -485,11 +481,11 @@ export default {
             this.audio.load();
           } else {
             console.error("Invalid API response structure:", res.data);
-            ElMessage.error(res.data.msg || "Failed to play song");
+            ElMessage.error(res.data.msg || this.$t('player.playFailed'));
           }
         }).catch(err => {
           console.error("API Error:", err);
-          ElMessage.error("Network error");
+          ElMessage.error(this.$t('common.networkError'));
         });
       }
 
@@ -1272,17 +1268,19 @@ export default {
   }
 }
 
-// Hide the volume bar on mobile and tablet widths.
-@media screen and (max-width: 1366px) {
+// 不能调音量的设备（iPhone / iPad，见 PlayerVolume 的 VOLUME_ADJUSTABLE）隐藏音量条，只留播放队列按钮
+.volume-control--fixed {
   .volume-control_speaker,
   .volume-control_bar {
     display: none;
   }
-  
-  .volume-control {
-    padding: 0 20px 0 0;
-  }
-  
+}
+
+.volume-control.volume-control--fixed {
+  padding: 0 20px 0 0;
+}
+
+@media screen and (max-width: 1366px) {
   .musicplayer {
     min-width: 0;
   }

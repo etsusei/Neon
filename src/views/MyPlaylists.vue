@@ -1,33 +1,33 @@
 <template>
   <div class="my-playlists-container">
-    <div class="header">
-      <h1>我的歌单</h1>
+    <!-- 页面标题已由面板头部显示（MyPlaylists），这里只放来源切换和操作按钮 -->
+    <div class="header" v-if="(hasNetease && hasLocal) || source === 'local'">
       <div class="source-switch neon-seg" v-if="hasNetease && hasLocal">
-        <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">网易云</button>
-        <button :class="{ active: source === 'local' }" @click="switchSource('local')">本地</button>
+        <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
+        <button :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
       </div>
       <div class="header-actions" v-if="source === 'local'">
         <template v-if="selectMode">
-          <span class="select-hint">已选 {{ selectedIds.length }} 个</span>
-          <button class="neon-btn neon-btn--secondary" @click="cancelSelect">取消</button>
+          <span class="select-hint">{{ $t('my.selected', { n: selectedIds.length }) }}</span>
+          <button class="neon-btn neon-btn--secondary" @click="cancelSelect">{{ $t('common.cancel') }}</button>
           <button class="neon-btn neon-btn--primary" @click="confirmExport" :disabled="selectedIds.length === 0">
-            <i class="fa fa-download"></i> 导出选中
+            <i class="fa fa-download"></i> {{ $t('my.exportSelected') }}
           </button>
         </template>
         <template v-else>
           <button class="neon-btn neon-btn--secondary" @click="enterSelectMode">
-            <i class="fa fa-download"></i> 导出
+            <i class="fa fa-download"></i> {{ $t('my.export') }}
           </button>
           <div class="import-dropdown" :class="{ open: showImportMenu }">
             <button class="neon-btn neon-btn--secondary" @click="showImportMenu = !showImportMenu">
-              <i class="fa fa-upload"></i> 导入 <i class="fa fa-caret-down"></i>
+              <i class="fa fa-upload"></i> {{ $t('my.import') }} <i class="fa fa-caret-down"></i>
             </button>
             <div class="dropdown-menu" v-if="showImportMenu" @click.stop>
               <div class="dropdown-item" @click="openNetEaseImport">
-                <i class="fa fa-cloud-download"></i> 从网易云导入
+                <i class="fa fa-cloud-download"></i> {{ $t('my.importNetease') }}
               </div>
               <div class="dropdown-item" @click="triggerJsonImport">
-                <i class="fa fa-file-code-o"></i> 上传 JSON 文件
+                <i class="fa fa-file-code-o"></i> {{ $t('my.importJson') }}
               </div>
             </div>
           </div>
@@ -52,10 +52,10 @@
     <div class="create-playlist" v-if="!selectMode">
       <input 
         v-model="newPlaylistName" 
-        placeholder="新建歌单"
+        :placeholder="$t('common.newPlaylist')"
         @keyup.enter="createNewPlaylist"
       />
-      <button class="neon-btn neon-btn--primary" @click="createNewPlaylist" :disabled="!newPlaylistName.trim()" aria-label="新建歌单">
+      <button class="neon-btn neon-btn--primary" @click="createNewPlaylist" :disabled="!newPlaylistName.trim()" :aria-label="$t('common.newPlaylist')">
         <i class="fa fa-plus"></i>
       </button>
     </div>
@@ -64,7 +64,7 @@
     <div class="select-all-bar" v-if="selectMode && playlists.length > 0">
       <label class="checkbox-label">
         <input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll" />
-        全选
+        {{ $t('common.selectAll') }}
       </label>
     </div>
 
@@ -102,7 +102,7 @@
           <div class="playlist-info">
             <div class="playlist-name">{{ playlist.name }}</div>
             <div class="playlist-count">
-              {{ playlist.song_count }} 首<template v-if="source === 'netease' && !playlist.isOwn"> · 收藏</template>
+              {{ $t('common.songCount', { n: playlist.song_count }) }}<template v-if="source === 'netease' && !playlist.isOwn"> · {{ $t('my.subscribed') }}</template>
             </div>
           </div>
           <div class="playlist-actions" @click.stop v-if="!selectMode">
@@ -114,7 +114,7 @@
 
     <div class="empty-state" v-else>
       <i class="fa fa-music"></i>
-      <p>还没有歌单，创建一个吧</p>
+      <p>{{ $t('my.empty') }}</p>
     </div>
   </div>
 </template>
@@ -127,6 +127,7 @@ import { ElMessage } from 'element-plus/es/components/message'
 import { ElMessageBox } from 'element-plus/es/components/message-box'
 import { thumb } from '../utils/imgThumb'
 import ImportFromNetEasePopup from '../components/ImportFromNetEasePopup.vue'
+import { getSkeletonCount, setSkeletonCount } from '../utils/skeletonCount'
 
 export default {
   name: 'MyPlaylists',
@@ -149,7 +150,7 @@ export default {
       hasLocal: false,
       // 首次加载 / 切换来源时显示骨架；新建、删除后的刷新保留现有列表，不闪骨架
       loading: true,
-      skeletonCount: 8,
+      skeletonCount: 4,
       skeletonWidths: ['46%', '62%', '38%', '54%', '70%', '42%']
     }
   },
@@ -168,6 +169,8 @@ export default {
       this.loadPlaylists()
     },
     async loadPlaylists() {
+      // 骨架行数按上次实际的歌单数画，加载完不会多出来再收缩
+      this.skeletonCount = getSkeletonCount(`playlists:${this.source}`, 4, 8)
       this.loading = true
       try {
         if (this.source === 'netease') {
@@ -193,6 +196,9 @@ export default {
         console.error('Load playlists error:', err)
       } finally {
         this.loading = false
+        setSkeletonCount(`playlists:${this.source}`, this.playlists.length)
+        // 顺便记下每个歌单的歌曲数，歌单详情页的骨架行数用
+        this.playlists.forEach(p => setSkeletonCount(`playlist:${this.source}:${p.id}`, Number(p.song_count) || 0))
       }
     },
     async createNewPlaylist() {
@@ -205,12 +211,12 @@ export default {
         if (res.data.code === 200) {
           this.newPlaylistName = ''
           this.loadPlaylists()
-          ElMessage.success('创建成功')
+          ElMessage.success(this.$t('my.created'))
         } else {
-          ElMessage.error(res.data.msg || '创建失败')
+          ElMessage.error(res.data.msg || this.$t('my.createFailed'))
         }
       } catch (err) {
-        ElMessage.error('创建失败')
+        ElMessage.error(this.$t('my.createFailed'))
       }
     },
     async confirmDelete(playlist) {
@@ -218,11 +224,11 @@ export default {
       const isUnsubscribe = isNetease && !playlist.isOwn
       try {
         await ElMessageBox.confirm(
-          isUnsubscribe ? `取消收藏歌单 "${playlist.name}"？` : `确定删除歌单 "${playlist.name}"？`,
-          isUnsubscribe ? '取消收藏' : '删除确认',
+          this.$t(isUnsubscribe ? 'my.unsubscribeConfirm' : 'my.deleteConfirm', { name: playlist.name }),
+          this.$t(isUnsubscribe ? 'my.unsubscribeTitle' : 'my.deleteTitle'),
           {
-            confirmButtonText: isUnsubscribe ? '取消收藏' : '删除',
-            cancelButtonText: '取消',
+            confirmButtonText: this.$t(isUnsubscribe ? 'my.unsubscribeOk' : 'my.deleteOk'),
+            cancelButtonText: this.$t('common.cancel'),
             type: 'warning',
             // 不锁滚动，避免滚动条消失导致布局跳动
             lockScroll: false
@@ -239,13 +245,13 @@ export default {
         }
         if (res.data.code === 200) {
           this.loadPlaylists()
-          ElMessage.success(isUnsubscribe ? '已取消收藏' : '删除成功')
+          ElMessage.success(this.$t(isUnsubscribe ? 'my.unsubscribed' : 'my.deleted'))
         } else {
-          ElMessage.error(res.data.msg || '操作失败')
+          ElMessage.error(res.data.msg || this.$t('my.actionFailed'))
         }
       } catch (err) {
         if (err !== 'cancel') {
-          ElMessage.error('操作失败')
+          ElMessage.error(this.$t('my.actionFailed'))
         }
       }
     },
@@ -308,11 +314,11 @@ export default {
           link.click()
           URL.revokeObjectURL(url)
           
-          ElMessage.success(`成功导出 ${filteredPlaylists.length} 个歌单`)
+          ElMessage.success(this.$t('my.exported', { n: filteredPlaylists.length }))
           this.cancelSelect()
         }
       } catch (err) {
-        ElMessage.error('导出失败')
+        ElMessage.error(this.$t('my.exportFailed'))
       }
     },
     // 导入相关方法
@@ -333,7 +339,7 @@ export default {
         const data = JSON.parse(text)
         
         if (!data.playlists) {
-          ElMessage.error('无效的导入文件')
+          ElMessage.error(this.$t('my.invalidImport'))
           return
         }
         
@@ -343,7 +349,7 @@ export default {
           ElMessage.success(res.data.msg)
         }
       } catch (err) {
-        ElMessage.error('导入失败')
+        ElMessage.error(this.$t('my.importFailed'))
       } finally {
         e.target.value = ''
       }
@@ -373,13 +379,6 @@ export default {
   gap: 12px;
   margin-bottom: 16px;
 
-  h1 {
-    margin: 0 auto 0 0;
-    font-size: 20px;
-    line-height: 28px;
-    font-weight: 500;
-    color: var(--ink-1);
-  }
 }
 
 /* 页面在 L1 面板里：歌单行、输入框、选中条都是 L2 平涂，不再套 LiquidCard */
@@ -388,6 +387,7 @@ export default {
 }
 
 .header-actions {
+  margin-left: auto;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -699,10 +699,6 @@ export default {
   .header {
     flex-wrap: wrap;
     gap: 8px;
-  }
-
-  .header h1 {
-    font-size: 20px;
   }
 
   /* 网格卡片上隐藏删除按钮，保持简洁（长按/桌面端管理） */

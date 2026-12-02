@@ -9,11 +9,11 @@
         v-model="localKeyword"
         type="search"
         enterkeyhint="search"
-        placeholder="Search songs, albums, artists..."
-        aria-label="搜索"
+        :placeholder="$t('search.placeholder')"
+        :aria-label="$t('search.action')"
         @keyup.enter="onSearch"
       />
-      <button type="button" class="page-search-btn" aria-label="搜索" @click="onSearch">
+      <button type="button" class="page-search-btn" :aria-label="$t('search.action')" @click="onSearch">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="8"></circle>
           <path d="M21 21l-4.35-4.35"></path>
@@ -22,7 +22,7 @@
     </div>
 
     <!-- 分段切换：和设置页等处共用 .neon-seg，四个结果页都保持挂载，切换不丢滚动位置 -->
-    <div class="search-tabs neon-seg" role="tablist" aria-label="搜索结果类型">
+    <div class="search-tabs neon-seg" role="tablist" :aria-label="$t('search.tabsLabel')">
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -31,7 +31,7 @@
         :aria-selected="activeTab === tab.key ? 'true' : 'false'"
         :class="{ active: activeTab === tab.key }"
         @click="activeTab = tab.key"
-      >{{ tab.label }}</button>
+      >{{ $t(tab.label) }}</button>
     </div>
 
     <div class="search-panes">
@@ -89,10 +89,10 @@ export default {
         localKeyword: (this.keyword || '').trim(),
         activeTab: 'song',
         tabs: [
-          { key: 'song', label: 'Song' },
-          { key: 'album', label: 'Album' },
-          { key: 'artist', label: 'Artist' },
-          { key: 'list', label: 'List' }
+          { key: 'song', label: 'search.tab.song' },
+          { key: 'album', label: 'search.tab.album' },
+          { key: 'artist', label: 'search.tab.artist' },
+          { key: 'list', label: 'search.tab.list' }
         ],
         // Song
         songResult: [],

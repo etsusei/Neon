@@ -1,5 +1,13 @@
-﻿#app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
+﻿/* 界面字体：英文 Avenir，中文明确指定苹方 / 雅黑 / 思源黑体。
+   不写中文字体时，汉字由系统按语言自动回退：系统语言是日语的设备会先用日文字体（冬青黑体），
+   日文字体没有的简体字再退到苹方，同一句话里两种字体混排，笔画粗细不一 */
+:root {
+  --font-ui: Avenir, "Avenir Next", "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+}
+
+#app {
+  font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-align: center;

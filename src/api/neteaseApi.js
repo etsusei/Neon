@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { apiClient, externalClient, getWithRetry } from "./http"
 import { thumb } from "../utils/imgThumb"
 
@@ -102,7 +103,7 @@ export const getSongUrl = async (id) => {
             return {
                 data: {
                     url: null,
-                    msg: response.data.msg || '无法获取歌曲链接',
+                    msg: response.data.msg || t('player.noUrl'),
                     playInfo: response.data.data?.playInfo || null
                 }
             }
@@ -110,7 +111,7 @@ export const getSongUrl = async (id) => {
     } catch (e) {
         console.error('[API] 获取歌曲URL失败:', e)
     }
-    return { data: { url: null, msg: '无法获取歌曲链接' } }
+    return { data: { url: null, msg: t('player.noUrl') } }
 }
 
 /////////////////////////search//////////////////////////

@@ -1,6 +1,7 @@
 <template>
   <div
     class="lyric-container"
+    lang="zh-CN"
     :class="{ immersive, 'dark-mode': immersive && lyricDarkMode, 'no-line-filter': noLineFilter }"
     ref="container"
   >
@@ -27,7 +28,7 @@
     </div>
     <div v-if="!lyrics.length && !loading" class="no-lyric">
       <i class="fa fa-music"></i>
-      <span>暂无歌词</span>
+      <span>{{ $t('lyrics.none') }}</span>
     </div>
     <div v-if="loading" class="loading">
       <i class="fa fa-spinner fa-spin"></i>

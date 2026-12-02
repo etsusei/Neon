@@ -2,19 +2,19 @@
   <div class="player-controls">
     <div class="track-control">
       <div class="track-control_row">
-        <button type="button" class="track-control_icon btn-heart" @click="$emit('add-to-playlist')" aria-label="添加到歌单" title="添加到歌单">
+        <button type="button" class="track-control_icon btn-heart" @click="$emit('add-to-playlist')" :aria-label="$t('player.addToPlaylist')" :title="$t('player.addToPlaylist')">
           <player-icon name="heart" />
         </button>
-        <button type="button" class="track-control_icon btn-prev" @click="$emit('prev-track')" aria-label="上一首">
+        <button type="button" class="track-control_icon btn-prev" @click="$emit('prev-track')" :aria-label="$t('player.prev')">
           <player-icon name="prev" />
         </button>
-        <button type="button" class="track-control_iconPlay" @click="$emit('play')" :aria-label="isPlaying ? '暂停' : '播放'">
+        <button type="button" class="track-control_iconPlay" @click="$emit('play')" :aria-label="isPlaying ? $t('player.pause') : $t('player.play')">
           <player-icon class="play-glyph" :name="isPlaying ? 'pause' : 'play'" />
         </button>
-        <button type="button" class="track-control_icon btn-next" @click="$emit('next-track')" aria-label="下一首">
+        <button type="button" class="track-control_icon btn-next" @click="$emit('next-track')" :aria-label="$t('player.next')">
           <player-icon name="next" />
         </button>
-        <button type="button" class="track-control_icon btn-mode" :class="{ 'is-active': playMode !== 'sequence' }" @click="$emit('toggle-play-mode')" :aria-label="`播放模式：${playModeTitle}`" :title="playModeTitle">
+        <button type="button" class="track-control_icon btn-mode" :class="{ 'is-active': playMode !== 'sequence' }" @click="$emit('toggle-play-mode')" :aria-label="$t('player.mode', { mode: playModeTitle })" :title="playModeTitle">
           <!-- 单曲循环用带“1”的循环图标区分，不再用红色 -->
           <player-icon :name="playMode === 'shuffle' ? 'shuffle' : playMode === 'sequence' ? 'repeat' : 'repeat-one'" />
         </button>
@@ -26,7 +26,7 @@
         :class="{ 'is-dragging': isDragging }"
         role="slider"
         tabindex="0"
-        aria-label="播放进度"
+        :aria-label="$t('player.progress')"
         aria-valuemin="0"
         aria-valuemax="100"
         :aria-valuenow="Math.round(displayPercentage)"

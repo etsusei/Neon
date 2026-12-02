@@ -1,5 +1,5 @@
 <template>
-  <div class="volume-control">
+  <div class="volume-control" :class="{ 'volume-control--fixed': !volumeAdjustable }">
     <div class="volume-control_row">
       <div class="volume-control_speaker">
         <player-icon name="volume" />
@@ -19,7 +19,7 @@
         type="button"
         class="playlist-btn"
         :class="{ 'is-active': queueOpen }"
-        aria-label="播放队列"
+        :aria-label="$t('player.queue')"
         :aria-expanded="queueOpen ? 'true' : 'false'"
         @click="$emit('open-playlist', $event.currentTarget)"
       >
@@ -31,6 +31,18 @@
 
 <script>
 import PlayerIcon from './PlayerIcon.vue'
+
+// 网页能不能调音量：iOS / iPadOS 的浏览器忽略 audio.volume（只能用实体音量键），写进去读回来还是 1。
+// 按这个能力判断是否显示音量条，而不是按屏幕宽度（宽度判断会把小屏笔记本的音量条也藏掉）
+const VOLUME_ADJUSTABLE = (() => {
+  try {
+    const probe = new Audio()
+    probe.volume = 0.5
+    return Math.abs(probe.volume - 0.5) < 0.01
+  } catch (e) {
+    return true
+  }
+})()
 
 export default {
   name: 'PlayerVolume',
@@ -48,7 +60,8 @@ export default {
   emits: ['set-volume-percentage', 'open-playlist'],
   data() {
     return {
-      isDragging: false
+      isDragging: false,
+      volumeAdjustable: VOLUME_ADJUSTABLE
     };
   },
   beforeUnmount() {

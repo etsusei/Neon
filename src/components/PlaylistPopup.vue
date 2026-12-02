@@ -9,16 +9,16 @@
       :style="anchorStyle"
       @click.self="close"
     >
-      <div class="playlist-popup" role="dialog" aria-label="正在播放">
+      <div class="playlist-popup" role="dialog" :aria-label="$t('player.nowPlaying')">
         <!-- 液态玻璃四层结构，与其他弹窗保持一致（L3 浮层） -->
         <div class="pp-glass-effect" v-liquid-glass></div>
         <div class="pp-glass-tint"></div>
         <div class="pp-glass-shine"></div>
         <div class="pp-glass-content">
         <div class="popup-header">
-          <span class="popup-title">正在播放</span>
-          <span class="popup-count">{{ tracks.length }} 首</span>
-          <button type="button" class="popup-close" aria-label="关闭" @click="close">
+          <span class="popup-title">{{ $t('player.nowPlaying') }}</span>
+          <span class="popup-count">{{ $t('common.songCount', { n: tracks.length }) }}</span>
+          <button type="button" class="popup-close" :aria-label="$t('common.close')" @click="close">
             <player-icon name="close" />
           </button>
         </div>
@@ -34,7 +34,7 @@
                 v-if="currentIndex === $index"
                 class="item-eq"
                 :class="{ 'is-paused': !isPlaying }"
-                aria-label="正在播放"
+                :aria-label="$t('player.nowPlaying')"
               ><i></i><i></i><i></i></span>
               <span v-else>{{ $index + 1 }}</span>
             </div>

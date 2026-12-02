@@ -48,12 +48,15 @@ export default {
   },
   data() {
     return {
-      dateToday: '',
       authRefreshTimer: null
     };
   },
   computed: {
     ...mapState(["isImmersiveMode", "isDarkMode", "isPlayerExpanded"]),
+    // 面板右上角日期，格式随界面语言（中文 2026年12月2日 / English 2026,Dec,02）
+    dateToday() {
+      return dayjs().format(this.$t('date.format'));
+    },
     isPlaying() {
       return this.$store.state.playback.isPlaying;
     },
@@ -87,7 +90,6 @@ export default {
     }
   },
   mounted() {
-    this.dateToday = dayjs().format("YYYY,MMM,DD");
     this.applySavedDarkMode();
     this.kickStandaloneViewport();
     this.startLocalSessionRefresh();

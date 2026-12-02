@@ -16,7 +16,7 @@
           </div>
           <div class="user-text">
             <h2 class="user-name">{{ neteaseProfile ? neteaseProfile.nickname : userInfo.username }}</h2>
-            <p class="user-id" v-if="neteaseProfile">网易云 UID {{ neteaseProfile.userId }}</p>
+            <p class="user-id" v-if="neteaseProfile">{{ $t('settings.neteaseUid', { uid: neteaseProfile.userId }) }}</p>
             <p class="user-id" v-else>ID {{ userInfo.id }}</p>
           </div>
         </div>
@@ -29,25 +29,25 @@
         <div class="settings-form-content">
           <form @submit.prevent="handleUpdate">
             <div class="form-row">
-              <label>新用户名</label>
-              <input v-model="newUsername" type="text" placeholder="留空则保持不变" />
+              <label>{{ $t('settings.newUsername') }}</label>
+              <input v-model="newUsername" type="text" :placeholder="$t('settings.keepEmpty')" />
             </div>
             
             <div class="form-row">
-              <label>当前密码 <span class="required">*</span></label>
-              <input v-model="currentPassword" type="password" placeholder="验证身份" required />
+              <label>{{ $t('settings.currentPassword') }} <span class="required">*</span></label>
+              <input v-model="currentPassword" type="password" :placeholder="$t('settings.verify')" required />
             </div>
             
             <div class="form-row">
-              <label>新密码</label>
-              <input v-model="newPassword" type="password" placeholder="留空则保持不变" />
+              <label>{{ $t('settings.newPassword') }}</label>
+              <input v-model="newPassword" type="password" :placeholder="$t('settings.keepEmpty')" />
             </div>
             
             <p v-if="error" class="msg error">{{ error }}</p>
             <p v-if="success" class="msg success">{{ success }}</p>
             
             <button type="submit" class="btn-save neon-btn neon-btn--primary" :disabled="loading">
-              {{ loading ? '保存中...' : '保存修改' }}
+              {{ loading ? $t('settings.saving') : $t('settings.save') }}
             </button>
           </form>
         </div>
@@ -59,7 +59,7 @@
       <div class="settings-card glass-l2">
         <div class="settings-form-content">
           <div class="form-row toggle-row">
-            <label>深色模式</label>
+            <label>{{ $t('settings.darkMode') }}</label>
             <button
               type="button"
               class="btn-toggle-dark neon-btn neon-btn--secondary"
@@ -67,14 +67,14 @@
               @click="toggleDarkMode"
             >
               <i class="fa" :class="isDarkMode ? 'fa-sun-o' : 'fa-moon-o'"></i>
-              {{ isDarkMode ? '已开启' : '已关闭' }}
+              {{ isDarkMode ? $t('settings.on') : $t('settings.off') }}
             </button>
           </div>
 
           <div class="form-row toggle-row bg-style-row">
             <div class="row-text">
-              <label id="bg-style-label">播放背景</label>
-              <p class="row-hint">{{ bgStyle === 'flow' ? '用封面本身缓慢流动，随底鼓轻微律动' : '从封面取 6 个主色混合，原来的样式' }}</p>
+              <label id="bg-style-label">{{ $t('settings.bg') }}</label>
+              <p class="row-hint">{{ $t('settings.bgHint.' + bgStyle) }}</p>
             </div>
             <div class="neon-seg" role="radiogroup" aria-labelledby="bg-style-label">
               <button
@@ -85,6 +85,24 @@
                 :aria-checked="bgStyle === opt.value ? 'true' : 'false'"
                 :class="{ active: bgStyle === opt.value }"
                 @click="setBgStyle(opt.value)"
+              >{{ $t(opt.label) }}</button>
+            </div>
+          </div>
+
+          <div class="form-row toggle-row bg-style-row">
+            <div class="row-text">
+              <label id="language-label">{{ $t('settings.language') }}</label>
+              <p class="row-hint">{{ $t('settings.languageHint') }}</p>
+            </div>
+            <div class="neon-seg" role="radiogroup" aria-labelledby="language-label">
+              <button
+                v-for="opt in localeOptions"
+                :key="opt.value"
+                type="button"
+                role="radio"
+                :aria-checked="$i18n.locale === opt.value ? 'true' : 'false'"
+                :class="{ active: $i18n.locale === opt.value }"
+                @click="setLocale(opt.value)"
               >{{ opt.label }}</button>
             </div>
           </div>
@@ -94,7 +112,7 @@
 
     <!-- 退出登录 -->
     <button class="btn-logout neon-btn neon-btn--secondary" @click="handleLogout">
-      <i class="fa fa-sign-out"></i> 退出登录
+      <i class="fa fa-sign-out"></i> {{ $t('settings.logout') }}
     </button>
   </div>
 </template>
@@ -104,6 +122,7 @@ import { updateProfile } from '../api/userApi'
 import { updateLocalToken } from '../utils/localAuth'
 import { getNeteaseProfile, clearNeteaseLogin } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
+import { LOCALES, setLocale } from '../i18n'
 
 export default {
   name: 'Settings',
@@ -119,9 +138,11 @@ export default {
       neteaseProfile: null,
       hasLocal: false,
       bgStyleOptions: [
-        { value: 'flow', label: '流动封面' },
-        { value: 'classic', label: '经典色块' }
-      ]
+        { value: 'flow', label: 'settings.bg.flow' },
+        { value: 'classic', label: 'settings.bg.classic' }
+      ],
+      // 语言名称各用自己的语言写，切换前后都认得出
+      localeOptions: LOCALES
     }
   },
   computed: {
@@ -139,6 +160,7 @@ export default {
       localStorage.setItem('neon_dark_mode', this.isDarkMode ? '1' : '0')
       document.body.classList.toggle('dark-mode-active', this.isDarkMode)
     },
+    setLocale,
     setBgStyle(style) {
       this.$store.commit('SetBgStyle', style)
     },
@@ -147,7 +169,7 @@ export default {
       this.success = ''
       
       if (!this.currentPassword) {
-        this.error = '请输入当前密码'
+        this.error = this.$t('settings.needPassword')
         return
       }
       
@@ -173,7 +195,7 @@ export default {
           if (res.data.data && res.data.data.token) {
             updateLocalToken(res.data.data.token)
           }
-          this.success = '更新成功'
+          this.success = this.$t('settings.updated')
           this.currentPassword = ''
           this.newPassword = ''
           
@@ -183,10 +205,10 @@ export default {
             this.newUsername = ''
           }
         } else {
-          this.error = res.data.msg || '更新失败'
+          this.error = res.data.msg || this.$t('settings.updateFailed')
         }
       } catch (err) {
-        this.error = err.response?.data?.msg || '网络错误'
+        this.error = err.response?.data?.msg || this.$t('common.networkError')
       } finally {
         this.loading = false
       }
@@ -196,7 +218,7 @@ export default {
       localStorage.removeItem('user_info')
       clearNeteaseLogin()
       this.$router.push('/login')
-      ElMessage.success('已退出登录')
+      ElMessage.success(this.$t('settings.loggedOut'))
     }
   },
   async mounted() {

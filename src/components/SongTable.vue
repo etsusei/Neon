@@ -2,9 +2,9 @@
   <div class="st" :class="{ 'st--scroll': scroll, 'st--index': !showCover }" :style="{ '--st-cols': columns }">
     <div class="st-head" aria-hidden="true">
       <span class="st-head-lead">{{ showCover ? '' : '#' }}</span>
-      <span>Song</span>
-      <span v-if="showAlbum">Album</span>
-      <span v-if="showArtist">Artist</span>
+      <span>{{ $t('table.song') }}</span>
+      <span v-if="showAlbum">{{ $t('table.album') }}</span>
+      <span v-if="showArtist">{{ $t('table.artist') }}</span>
       <span></span>
     </div>
     <div class="st-body" ref="body" @scroll="onScroll">
@@ -53,18 +53,18 @@
         <div class="st-sub">{{ subtitle(song) }}</div>
 
         <div class="st-actions">
-          <button type="button" class="st-btn" aria-label="添加到歌单" title="添加到歌单" @click.stop="openAdd(song)">
+          <button type="button" class="st-btn" :aria-label="$t('table.addToPlaylist')" :title="$t('table.addToPlaylist')" @click.stop="openAdd(song)">
             <player-icon name="plus" />
           </button>
-          <button type="button" class="st-btn" aria-label="下载" title="下载" @click.stop="openDownload(song)">
+          <button type="button" class="st-btn" :aria-label="$t('table.download')" :title="$t('table.download')" @click.stop="openDownload(song)">
             <player-icon name="download" />
           </button>
           <button
             v-if="removable"
             type="button"
             class="st-btn"
-            aria-label="从歌单移除"
-            title="从歌单移除"
+            :aria-label="$t('table.remove')"
+            :title="$t('table.remove')"
             @click.stop="$emit('remove', song.raw)"
           >
             <player-icon name="trash" />
@@ -88,10 +88,10 @@
       <template v-if="showStatus">
         <div class="st-status" v-if="loading && !(songs.length === 0 && skeleton > 0)">
           <i class="fa fa-spinner fa-spin"></i>
-          <span>加载中...</span>
+          <span>{{ $t('common.loading') }}</span>
         </div>
-        <div class="st-status" v-else-if="hasMore && songs.length > 0">滚动加载更多</div>
-        <div class="st-status" v-else-if="songs.length > 0">没有更多了</div>
+        <div class="st-status" v-else-if="hasMore && songs.length > 0">{{ $t('common.scrollMore') }}</div>
+        <div class="st-status" v-else-if="songs.length > 0">{{ $t('common.noMore') }}</div>
       </template>
     </div>
 

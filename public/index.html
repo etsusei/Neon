@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="">
+<html lang="zh-CN">
 
 <head>
   <meta charset="utf-8">
@@ -9,10 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Neon">
   <link rel="manifest" href="<%= BASE_URL %>manifest.json">
-  <link rel="icon" href="<%= BASE_URL %>favicon.ico">
-  <title>
-    <%= htmlWebpackPlugin.options.title %>
-  </title>
+  <!-- 音符图标：现代浏览器用 SVG，其他退回 ico；添加到主屏幕用 apple-touch-icon -->
+  <link rel="icon" href="<%= BASE_URL %>favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="<%= BASE_URL %>favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="<%= BASE_URL %>apple-touch-icon.png">
+  <title>Neon</title>
 </head>
 
 <body>

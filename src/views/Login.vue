@@ -32,43 +32,43 @@
     >
       <div class="liquid-glass-content">
         <h1 class="login-title">Neon</h1>
-        <p class="login-subtitle">在线音乐播放器</p>
+        <p class="login-subtitle">{{ $t('login.subtitle') }}</p>
 
         <div class="login-mode-switch">
           <button
             type="button"
             :class="{ active: loginMode === 'account' }"
             @click="switchMode('account')"
-          >账号登录</button>
+          >{{ $t('login.account') }}</button>
           <button
             type="button"
             :class="{ active: loginMode === 'netease' }"
             @click="switchMode('netease')"
-          >网易云登录</button>
+          >{{ $t('login.netease') }}</button>
         </div>
 
         <form v-if="loginMode === 'account'" @submit.prevent="handleLogin" class="login-form">
           <div class="input-group">
-            <label for="login-username">用户名</label>
+            <label for="login-username">{{ $t('login.username') }}</label>
             <i class="fa fa-user"></i>
             <input 
               id="login-username"
               v-model="username" 
               type="text" 
-              placeholder="用户名"
+              :placeholder="$t('login.username')"
               autocomplete="username"
               required
             />
           </div>
           
           <div class="input-group">
-            <label for="login-password">密码</label>
+            <label for="login-password">{{ $t('login.password') }}</label>
             <i class="fa fa-lock"></i>
             <input 
               id="login-password"
               v-model="password" 
               type="password" 
-              placeholder="密码"
+              :placeholder="$t('login.password')"
               autocomplete="current-password"
               required
             />
@@ -77,8 +77,8 @@
           <p v-if="error" class="error-msg">{{ error }}</p>
           
           <button type="submit" class="login-btn" :disabled="loading">
-            <span v-if="loading">登录中...</span>
-            <span v-else>登录</span>
+            <span v-if="loading">{{ $t('login.loggingIn') }}</span>
+            <span v-else>{{ $t('login.login') }}</span>
           </button>
         </form>
 
@@ -86,39 +86,39 @@
         <div v-else class="netease-login">
           <template v-if="!showManualCookie">
             <div class="qr-box">
-              <img v-if="qrImg" :src="qrImg" alt="登录二维码" />
+              <img v-if="qrImg" :src="qrImg" :alt="$t('login.qrAlt')" />
               <div v-else class="qr-loading"><i class="fa fa-spinner fa-spin"></i></div>
               <div v-if="qrStatus === 'expired'" class="qr-mask" @click="startNeteaseLogin">
                 <i class="fa fa-refresh"></i>
-                <span>二维码已过期<br/>点击刷新</span>
+                <span v-html="$t('login.qrExpiredTap')"></span>
               </div>
               <div v-else-if="qrStatus === 'scanned'" class="qr-mask scanned">
                 <i class="fa fa-check-circle"></i>
-                <span>已扫码<br/>请在手机上确认</span>
+                <span v-html="$t('login.scannedConfirm')"></span>
               </div>
             </div>
             <p class="qr-hint">{{ qrHint }}</p>
             <p v-if="neteaseError" class="error-msg">{{ neteaseError }}</p>
-            <a class="manual-toggle" @click="openManualCookie">扫码不可用？手动填入 Cookie</a>
+            <a class="manual-toggle" @click="openManualCookie">{{ $t('login.manualToggle') }}</a>
           </template>
           <template v-else>
             <textarea
               v-model="manualCookie"
               class="cookie-input"
-              placeholder="粘贴网易云 Cookie（需包含 MUSIC_U=...）"
+              :placeholder="$t('login.cookiePlaceholder')"
               rows="4"
             ></textarea>
             <p v-if="neteaseError" class="error-msg">{{ neteaseError }}</p>
             <button type="button" class="login-btn" :disabled="neteaseLoading" @click="handleManualCookieLogin">
-              {{ neteaseLoading ? '验证中...' : '用 Cookie 登录' }}
+              {{ neteaseLoading ? $t('login.verifying') : $t('login.cookieLogin') }}
             </button>
-            <a class="manual-toggle" @click="backToNeteaseLogin">返回扫码登录</a>
+            <a class="manual-toggle" @click="backToNeteaseLogin">{{ $t('login.backToQr') }}</a>
           </template>
         </div>
 
         <div class="admin-entry">
           <a @click="showAdminDialog = true">
-            <i class="fa fa-shield"></i> 管理员入口
+            <i class="fa fa-shield"></i> {{ $t('login.adminEntry') }}
           </a>
         </div>
       </div>
@@ -128,14 +128,14 @@
     <Dialog
       v-model:visible="showAdminDialog"
       modal
-      header="管理员登录"
+      :header="$t('login.adminTitle')"
       :style="{ width: '360px' }"
       :draggable="false"
       @hide="resetAdminForm"
     >
       <form @submit.prevent="handleAdminLogin" class="admin-login-form">
         <div class="admin-field">
-          <label for="admin-username">用户名</label>
+          <label for="admin-username">{{ $t('login.username') }}</label>
           <InputText
             id="admin-username"
             v-model="adminUsername"
@@ -144,7 +144,7 @@
           />
         </div>
         <div class="admin-field">
-          <label for="admin-password">密码</label>
+          <label for="admin-password">{{ $t('login.password') }}</label>
           <Password
             id="admin-password"
             v-model="adminPassword"
@@ -159,7 +159,7 @@
 
         <Button
           type="submit"
-          label="进入管理系统"
+          :label="$t('login.enterAdmin')"
           icon="pi pi-sign-in"
           :loading="adminLoading"
           fluid
@@ -229,11 +229,11 @@ export default {
   computed: {
     qrHint() {
       switch (this.qrStatus) {
-        case 'loading': return '二维码加载中...'
-        case 'scanned': return '已扫码，请在手机上确认登录'
-        case 'expired': return '二维码已过期'
-        case 'success': return '登录成功，正在跳转...'
-        default: return '使用网易云音乐 App 扫码登录'
+        case 'loading': return this.$t('login.qr.loading')
+        case 'scanned': return this.$t('login.qr.scanned')
+        case 'expired': return this.$t('login.qr.expired')
+        case 'success': return this.$t('login.qr.success')
+        default: return this.$t('login.qr.waiting')
       }
     }
   },
@@ -266,17 +266,17 @@ export default {
           setLocalSession(res.data.data.token, res.data.data.user)
           this.$router.replace(this.safeLoginRedirect('/'))
         } else {
-          this.error = res.data.msg || '登录失败'
+          this.error = res.data.msg || this.$t('login.failed')
         }
       } catch (err) {
-        this.error = err.response?.data?.msg || '网络错误'
+        this.error = err.response?.data?.msg || this.$t('common.networkError')
       } finally {
         this.loading = false
       }
     },
     async handleAdminLogin() {
       if (!this.adminUsername || !this.adminPassword) {
-        this.adminError = '请输入用户名和密码'
+        this.adminError = this.$t('login.needCredentials')
         return
       }
       this.adminError = ''
@@ -286,16 +286,16 @@ export default {
         const res = await login(this.adminUsername, this.adminPassword)
         if (res.data.code === 200) {
           if (!res.data.data.user.is_admin) {
-            this.adminError = '该账号没有管理员权限'
+            this.adminError = this.$t('login.notAdmin')
             return
           }
           setLocalSession(res.data.data.token, res.data.data.user)
           this.$router.replace(this.safeLoginRedirect('/admin'))
         } else {
-          this.adminError = res.data.msg || '登录失败'
+          this.adminError = res.data.msg || this.$t('login.failed')
         }
       } catch (err) {
-        this.adminError = err.response?.data?.msg || '网络错误'
+        this.adminError = err.response?.data?.msg || this.$t('common.networkError')
       } finally {
         this.adminLoading = false
       }
@@ -349,7 +349,7 @@ export default {
       } catch (err) {
         console.error('QR key error:', err)
         this.qrStatus = 'expired'
-        this.neteaseError = '获取二维码失败，请点击刷新重试'
+        this.neteaseError = this.$t('login.qrFailed')
       }
     },
     stopPolling() {
@@ -378,7 +378,7 @@ export default {
           // 其他状态码（如 8821 风控）：终止轮询，展示网易返回的真实原因
           this.stopPolling()
           this.qrStatus = 'expired'
-          this.neteaseError = `${res.data.message || '登录失败'} (${code})，可尝试手动 Cookie 登录`
+          this.neteaseError = this.$t('login.failedWithCode', { msg: res.data.message || this.$t('login.failed'), code })
         }
         // 801 等待扫码：保持现状继续轮询
       } catch (err) {
@@ -387,7 +387,7 @@ export default {
         if (body && body.code !== undefined && ![800, 801, 802, 803].includes(body.code)) {
           this.stopPolling()
           this.qrStatus = 'expired'
-          this.neteaseError = `${body.message || '登录失败'} (${body.code})，可尝试手动 Cookie 登录`
+          this.neteaseError = this.$t('login.failedWithCode', { msg: body.message || this.$t('login.failed'), code: body.code })
         } else {
           // 单次轮询失败不终止流程，下一轮继续
           console.error('QR poll error:', err)
@@ -408,7 +408,7 @@ export default {
       const cookie = this.cleanCookieString(rawCookie)
       if (!cookie.includes('MUSIC_U')) {
         this.qrStatus = 'expired'
-        this.neteaseError = '登录响应缺少凭证（可能被风控拦截），请重试或改用手动 Cookie'
+        this.neteaseError = this.$t('login.noCredential')
         return
       }
       this.neteaseLoading = true
@@ -417,7 +417,7 @@ export default {
         const profile = res.data?.data?.profile
         if (!profile) {
           this.qrStatus = 'expired'
-          this.neteaseError = '登录态无效或已过期'
+          this.neteaseError = this.$t('login.invalidSession')
           return
         }
         setNeteaseLogin(cookie, {
@@ -429,7 +429,7 @@ export default {
       } catch (err) {
         console.error('NetEase login status error:', err)
         this.qrStatus = 'expired'
-        this.neteaseError = '验证登录态失败，请重试'
+        this.neteaseError = this.$t('login.verifyFailed')
       } finally {
         this.neteaseLoading = false
       }
@@ -447,7 +447,7 @@ export default {
     async handleManualCookieLogin() {
       const cookie = this.cleanCookieString(this.manualCookie)
       if (!cookie.includes('MUSIC_U')) {
-        this.neteaseError = 'Cookie 中必须包含 MUSIC_U 字段'
+        this.neteaseError = this.$t('login.needMusicU')
         return
       }
       await this.finishNeteaseLogin(cookie)

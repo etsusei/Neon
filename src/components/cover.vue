@@ -16,14 +16,14 @@
     <div class="load-more-section" v-if="hasMore">
       <div v-if="loading" class="loading-spinner">
         <i class="fa fa-spinner fa-spin"></i>
-        <span>加载中...</span>
+        <span>{{ $t('common.loading') }}</span>
       </div>
       <div v-else class="load-more-hint">
-        <span>滚动加载更多</span>
+        <span>{{ $t('common.scrollMore') }}</span>
       </div>
     </div>
     <div v-if="!hasMore && displayedCovers.length > 0" class="no-more">
-      <span>没有更多了</span>
+      <span>{{ $t('common.noMore') }}</span>
     </div>
   </div>
 </template>

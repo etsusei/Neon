@@ -1,6 +1,6 @@
 <template>
   <div class="home-warpper">
-    <h1>热门歌单</h1>
+    <h1>{{ $t('home.trending') }}</h1>
     <div class="list-card">
       <div class="trending-row" ref="trendingContainer" v-scroll-fade @scroll="handleTrendingScroll">
         <template v-if="!trendReady">
@@ -20,15 +20,15 @@
         <div class="load-more-section" v-if="trendingHasMore">
           <div v-if="trendingLoading" class="loading-spinner">
             <i class="fa fa-spinner fa-spin"></i>
-            <span>加载中...</span>
+            <span>{{ $t('common.loading') }}</span>
           </div>
         </div>
         <div v-if="!trendingHasMore && displayedTrendList.length > 0" class="no-more">
-          <span>没有更多了</span>
+          <span>{{ $t('common.noMore') }}</span>
         </div>
       </div>
     </div>
-    <h1>排行榜</h1>
+    <h1>{{ $t('home.ranking') }}</h1>
     <div class="list-card">
       <div class="ranking-row" ref="rankingContainer" v-scroll-fade @scroll="handleRankingScroll">
         <template v-if="!rankReady">
@@ -48,11 +48,11 @@
         <div class="load-more-section" v-if="rankingHasMore">
           <div v-if="rankingLoading" class="loading-spinner">
             <i class="fa fa-spinner fa-spin"></i>
-            <span>加载中...</span>
+            <span>{{ $t('common.loading') }}</span>
           </div>
         </div>
         <div v-if="!rankingHasMore && displayedRankList.length > 0" class="no-more">
-          <span>没有更多了</span>
+          <span>{{ $t('common.noMore') }}</span>
         </div>
       </div>
     </div>

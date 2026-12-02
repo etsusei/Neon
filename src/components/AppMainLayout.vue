@@ -18,7 +18,7 @@
                 class="search-input"
                 v-model="search"
                 type="text"
-                placeholder="Search"
+                :placeholder="$t('search.headerPlaceholder')"
                 @keyup.enter="searchClick"
               />
               <svg
@@ -44,7 +44,7 @@
       </div>
 
       <div class="app-header-right">
-        <button class="dark-mode-toggle" @click="$emit('toggle-dark-mode')" title="Toggle dark mode">
+        <button class="dark-mode-toggle" @click="$emit('toggle-dark-mode')" :title="$t('nav.toggleDark')">
           <i class="fa" :class="isDarkMode ? 'fa-sun-o' : 'fa-moon-o'"></i>
         </button>
         <router-link :to="{ name: 'Settings' }" class="profile-btn">
@@ -71,18 +71,18 @@
       <!-- 侧栏：主页 / 搜索 / 收藏，中间是返回键，底部是深色模式和头像（设置）。
            有侧栏的宽度下顶栏整条隐藏（见 layout.scss），这些入口都在这里 -->
       <div class="app-sidebar">
-        <router-link :to="{ name: 'Home' }" class="app-sidebar-link" title="主页">
+        <router-link :to="{ name: 'Home' }" class="app-sidebar-link" :title="$t('nav.home')">
           <i class="fa fa-home" style="font-size: 24px"></i>
         </router-link>
         <router-link
           :to="{ name: 'Search', params: { keyword: ' ' } }"
           class="app-sidebar-link"
           :class="{ 'is-active': $route.name === 'Search' }"
-          title="搜索"
+          :title="$t('nav.search')"
         >
           <i class="fa fa-search" style="font-size: 22px"></i>
         </router-link>
-        <router-link :to="{ name: 'MyPlaylists' }" class="app-sidebar-link" title="我的歌单">
+        <router-link :to="{ name: 'MyPlaylists' }" class="app-sidebar-link" :title="$t('nav.myPlaylists')">
           <i class="fa fa-heart" style="font-size: 24px"></i>
         </router-link>
         <div class="back-warpper">
@@ -92,16 +92,16 @@
             </div>
           </liquid-card>
         </div>
-        <button type="button" class="app-sidebar-link sidebar-btn" @click="$emit('toggle-dark-mode')" :title="isDarkMode ? '切换到浅色模式' : '切换到深色模式'">
+        <button type="button" class="app-sidebar-link sidebar-btn" @click="$emit('toggle-dark-mode')" :title="isDarkMode ? $t('nav.toLight') : $t('nav.toDark')">
           <i class="fa" :class="isDarkMode ? 'fa-sun-o' : 'fa-moon-o'" style="font-size: 21px"></i>
         </button>
-        <router-link :to="{ name: 'Settings' }" class="app-sidebar-link sidebar-avatar" title="设置">
+        <router-link :to="{ name: 'Settings' }" class="app-sidebar-link sidebar-avatar" :title="$t('nav.settings')">
           <img
             src="https://img0.baidu.com/it/u=3522288622,363838562&fm=253&fmt=auto&app=138&f=JPEG?w=537&h=269"
             loading="lazy"
             decoding="async"
             referrerpolicy="no-referrer"
-            alt="设置"
+            :alt="$t('nav.settings')"
           />
         </router-link>
       </div>
@@ -110,7 +110,7 @@
         <liquid-card border-radius="32px">
           <div class="projects-section-content" v-scroll-fade>
             <div class="projects-section-header">
-              <p>{{ $route.name }}</p>
+              <p>{{ $t('route.' + $route.name) }}</p>
               <p class="time">{{ dateToday }}</p>
             </div>
             <div class="projects-section-pages">
@@ -126,7 +126,7 @@
         <liquid-card border-radius="30px">
           <div class="messages-section-content">
             <div class="projects-section-header">
-              <p>Lyrics</p>
+              <p>{{ $t('panel.lyrics') }}</p>
             </div>
             <div class="messages">
               <lyric-display />

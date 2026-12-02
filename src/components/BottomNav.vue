@@ -6,7 +6,7 @@
         <div class="icon-container">
           <i class="fa fa-angle-left"></i>
         </div>
-        <span class="nav-label">Back</span>
+        <span class="nav-label">{{ $t('nav.back') }}</span>
       </a>
 
       <!-- Home -->
@@ -14,7 +14,7 @@
         <div class="icon-container">
           <i class="fa fa-home"></i>
         </div>
-        <span class="nav-label">Home</span>
+        <span class="nav-label">{{ $t('nav.home') }}</span>
       </router-link>
 
       <!-- Library (Heart) -->
@@ -22,7 +22,7 @@
         <div class="icon-container">
           <i class="fa fa-heart"></i>
         </div>
-        <span class="nav-label">Library</span>
+        <span class="nav-label">{{ $t('nav.library') }}</span>
       </router-link>
 
       <!-- Search -->
@@ -30,7 +30,7 @@
         <div class="icon-container">
           <i class="fa fa-search"></i>
         </div>
-        <span class="nav-label">Search</span>
+        <span class="nav-label">{{ $t('nav.search') }}</span>
       </router-link>
 
       <!-- Settings -->
@@ -38,7 +38,7 @@
         <div class="icon-container">
           <i class="fa fa-cog"></i>
         </div>
-        <span class="nav-label">Settings</span>
+        <span class="nav-label">{{ $t('nav.settings') }}</span>
       </router-link>
     </div>
   </div>

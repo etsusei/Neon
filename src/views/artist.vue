@@ -2,7 +2,7 @@
   <div class="artist-wrapper">
     <detail-hero :loading="!artistName" :cover="imgCover" :title="artistName" round />
 
-    <div class="artist-tabs neon-seg" role="tablist" aria-label="歌手内容">
+    <div class="artist-tabs neon-seg" role="tablist" :aria-label="$t('artist.tabsLabel')">
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -11,7 +11,7 @@
         :aria-selected="activeTab === tab.key ? 'true' : 'false'"
         :class="{ active: activeTab === tab.key }"
         @click="activeTab = tab.key"
-      >{{ tab.label }}</button>
+      >{{ $t(tab.label) }}</button>
     </div>
 
     <trending v-show="activeTab === 'trending'" :tracks="trendSong" />
@@ -42,8 +42,8 @@ export default {
       albums:null,
       activeTab: 'trending',
       tabs: [
-        { key: 'trending', label: 'Trending' },
-        { key: 'album', label: 'Album' }
+        { key: 'trending', label: 'artist.tab.trending' },
+        { key: 'album', label: 'artist.tab.album' }
       ]
     };
   },

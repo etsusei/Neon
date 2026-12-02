@@ -1,7 +1,9 @@
 <template>
   <div class="skeleton-image" :class="{ 'loaded': isLoaded, 'circle': circle }">
-    <div v-if="!isLoaded" class="skeleton-placeholder"></div>
+    <div v-if="!isLoaded && !missing" class="skeleton-placeholder"></div>
+    <!-- 没有封面地址或加载失败：不渲染 img（否则会露出浏览器的破图标和 alt 文字），显示占位图标 -->
     <img
+      v-if="!missing"
       :class="{ visible: isLoaded }"
       :src="displaySrc"
       :alt="alt"
@@ -11,8 +13,8 @@
       @error="handleError"
       referrerpolicy="no-referrer"
     />
-    <div v-if="hasError" class="skeleton-error">
-      <i class="fa fa-image"></i>
+    <div v-if="missing" class="skeleton-error">
+      <i class="fa fa-music"></i>
     </div>
   </div>
 </template>
@@ -25,7 +27,7 @@ export default {
   props: {
     src: {
       type: String,
-      required: true
+      default: ''
     },
     alt: {
       type: String,
@@ -42,6 +44,10 @@ export default {
     }
   },
   computed: {
+    // 有些数据本身没有封面（如个别网易云榜单 coverImgUrl 为 null），或图片加载失败
+    missing() {
+      return !this.displaySrc || this.hasError;
+    },
     displaySrc() {
       return this.thumbSize > 0 ? thumb(this.src, this.thumbSize) : this.src;
     }

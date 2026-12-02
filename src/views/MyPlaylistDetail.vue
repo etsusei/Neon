@@ -16,12 +16,12 @@
           <div class="playlist-cover reveal" v-bg-fade="thumb(playlist.cover || defaultCover, 300)"></div>
           <div class="playlist-meta reveal">
             <h1>{{ playlist.name }}</h1>
-            <p>{{ songs.length }} 首歌曲</p>
+            <p>{{ $t('list.totalSongs', { n: songs.length }) }}</p>
           </div>
         </template>
       </div>
       <button class="play-all-btn neon-btn neon-btn--primary reveal" @click="playAll" v-if="songs.length > 0">
-        <i class="fa fa-play"></i> 播放全部
+        <i class="fa fa-play"></i> {{ $t('list.playAll') }}
       </button>
       <!-- 加载中给"播放全部"占好位置，按钮出现时列表不被往下推 -->
       <span v-else-if="loading" class="play-all-btn sk sk-btn" aria-hidden="true"></span>
@@ -31,7 +31,7 @@
       v-if="songs.length > 0 || loading"
       class="songs-list"
       :songs="rows"
-      :skeleton="loading ? 10 : 0"
+      :skeleton="loading ? skeletonRows : 0"
       removable
       @play="playSong"
       @remove="removeSong"
@@ -39,7 +39,7 @@
 
     <div class="empty-state" v-else>
       <i class="fa fa-music"></i>
-      <p>歌单还是空的</p>
+      <p>{{ $t('list.empty') }}</p>
     </div>
 
   </div>
@@ -53,6 +53,7 @@ import { ElMessageBox } from 'element-plus/es/components/message-box'
 import { thumb } from '../utils/imgThumb'
 import SongTable from '../components/SongTable.vue'
 import { toSongRow } from '../utils/songRow'
+import { getSkeletonCount, setSkeletonCount } from '../utils/skeletonCount'
 
 export default {
   name: 'MyPlaylistDetail',
@@ -66,6 +67,8 @@ export default {
       songs: [],
       // 首次加载时头部和列表显示骨架；移除歌曲后的刷新保留现有内容，不闪骨架
       loading: true,
+      // 骨架行数按这个歌单上次的歌曲数画（我的歌单列表页也会记下各歌单的歌曲数），最多 10 行
+      skeletonRows: getSkeletonCount(`playlist:local:${this.id}`, 10, 10),
       defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg'
     }
   },
@@ -102,6 +105,7 @@ export default {
         const songsRes = await getPlaylistSongs(this.id)
         if (songsRes.data.code === 200) {
           this.songs = songsRes.data.data
+          setSkeletonCount(`playlist:local:${this.id}`, this.songs.length)
         }
       } catch (err) {
         console.error('Load playlist error:', err)
@@ -120,9 +124,9 @@ export default {
     },
     async removeSong(song) {
       try {
-        await ElMessageBox.confirm(`确定要从歌单中移除「${song.song_name}」吗？`, '移除歌曲', {
-          confirmButtonText: '移除',
-          cancelButtonText: '取消',
+        await ElMessageBox.confirm(this.$t('list.removeConfirm', { name: song.song_name }), this.$t('list.removeTitle'), {
+          confirmButtonText: this.$t('list.removeOk'),
+          cancelButtonText: this.$t('common.cancel'),
           type: 'warning',
           // 不锁滚动，避免滚动条消失导致布局跳动
           lockScroll: false
@@ -131,11 +135,11 @@ export default {
         const res = await removeSongFromPlaylist(this.id, song.song_id)
         if (res.data.code === 200) {
           this.loadPlaylist()
-          ElMessage.success('已移除')
+          ElMessage.success(this.$t('list.removed'))
         }
       } catch (err) {
         if (err !== 'cancel') {
-          ElMessage.error('移除失败')
+          ElMessage.error(this.$t('list.removeFailed'))
         }
       }
     }
