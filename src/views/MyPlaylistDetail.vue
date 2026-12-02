@@ -5,21 +5,33 @@
         <i class="fa fa-arrow-left"></i>
       </div>
       <div class="playlist-header-info">
-        <div class="playlist-cover" :style="{ backgroundImage: `url(${thumb(playlist.cover || defaultCover, 300)})` }"></div>
-        <div class="playlist-meta">
-          <h1>{{ playlist.name }}</h1>
-          <p>{{ songs.length }} 首歌曲</p>
-        </div>
+        <template v-if="loading && !playlist.name">
+          <div class="playlist-cover sk"></div>
+          <div class="playlist-meta playlist-meta--skeleton" aria-hidden="true">
+            <span class="sk sk-line sk-title"></span>
+            <span class="sk sk-line sk-count"></span>
+          </div>
+        </template>
+        <template v-else>
+          <div class="playlist-cover reveal" v-bg-fade="thumb(playlist.cover || defaultCover, 300)"></div>
+          <div class="playlist-meta reveal">
+            <h1>{{ playlist.name }}</h1>
+            <p>{{ songs.length }} 首歌曲</p>
+          </div>
+        </template>
       </div>
-      <button class="play-all-btn neon-btn neon-btn--primary" @click="playAll" v-if="songs.length > 0">
+      <button class="play-all-btn neon-btn neon-btn--primary reveal" @click="playAll" v-if="songs.length > 0">
         <i class="fa fa-play"></i> 播放全部
       </button>
+      <!-- 加载中给"播放全部"占好位置，按钮出现时列表不被往下推 -->
+      <span v-else-if="loading" class="play-all-btn sk sk-btn" aria-hidden="true"></span>
     </div>
 
     <song-table
-      v-if="songs.length > 0"
+      v-if="songs.length > 0 || loading"
       class="songs-list"
       :songs="rows"
+      :skeleton="loading ? 10 : 0"
       removable
       @play="playSong"
       @remove="removeSong"
@@ -52,6 +64,8 @@ export default {
     return {
       playlist: {},
       songs: [],
+      // 首次加载时头部和列表显示骨架；移除歌曲后的刷新保留现有内容，不闪骨架
+      loading: true,
       defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg'
     }
   },
@@ -76,6 +90,7 @@ export default {
       toPlay: 'RequestTrackPlayback'
     }),
     async loadPlaylist() {
+      this.loading = true
       try {
         // Get playlist info
         const playlistsRes = await getMyPlaylists()
@@ -90,6 +105,8 @@ export default {
         }
       } catch (err) {
         console.error('Load playlist error:', err)
+      } finally {
+        this.loading = false
       }
     },
     playAll() {
@@ -131,6 +148,9 @@ export default {
 
 <style lang="scss" scoped>
 .playlist-detail-container {
+  /* 占满可用宽度（最多 800px）：原来宽度跟着内容走，数据一到列表会从窄一下子撑开 */
+  width: 100%;
+  box-sizing: border-box;
   padding: 20px;
   max-width: 800px;
   margin: 0 auto;
@@ -173,6 +193,30 @@ export default {
   background-position: center;
 }
 
+/* 头部骨架：标题和"N 首歌曲"两行，高度与真实文字一致，加载完不跳 */
+.playlist-meta--skeleton {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+
+  .sk-line {
+    display: block;
+  }
+
+  .sk-title {
+    width: 180px;
+    height: 22px;
+    margin: 3px 0 4px;
+    border-radius: 8px;
+  }
+
+  .sk-count {
+    width: 72px;
+    height: 14px;
+    margin-top: 9px;
+  }
+}
+
 .playlist-meta {
   margin-left: 16px;
   
@@ -186,6 +230,12 @@ export default {
     margin: 6px 0 0;
     color: var(--text-secondary);
   }
+}
+
+.sk-btn {
+  display: block;
+  width: 112px;
+  flex-shrink: 0;
 }
 
 .play-all-btn {
@@ -265,6 +315,22 @@ export default {
 
   .play-all-btn {
     margin: 0 auto;
+  }
+
+  /* 手机端头部居中，骨架也居中、高度对齐真实标题（24px）和歌曲数 */
+  .playlist-meta--skeleton {
+    align-items: center;
+
+    .sk-title {
+      width: 160px;
+      height: 26px;
+      margin: 3px 0 14px;
+    }
+
+    .sk-count {
+      height: 16px;
+      margin-top: 6px;
+    }
   }
 
   .songs-list {

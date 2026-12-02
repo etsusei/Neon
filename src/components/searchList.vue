@@ -1,6 +1,12 @@
 <template>
   <div class="list-search-container" ref="scrollContainer" @scroll="handleScroll">
-    <div class="cover-warpper" v-for="(track, $index) in result" :key="$index">
+    <template v-if="loading && result.length === 0">
+      <div v-for="n in 8" :key="'sk-' + n" class="cover-warpper is-skeleton" aria-hidden="true">
+        <div class="cover sk"></div>
+        <div class="name"><span class="sk sk-line sk-name"></span></div>
+      </div>
+    </template>
+    <div class="cover-warpper reveal" v-for="(track, $index) in result" :key="$index">
       <router-link :to="{name:'List',params:{listId:`${track.id}`}}">
         <div class="cover">
           <skeleton-image :src="track.coverImgUrl" alt="playlist cover" />

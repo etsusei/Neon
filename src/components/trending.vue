@@ -2,6 +2,7 @@
   <div class="trending-container">
     <song-table
       :songs="rows"
+      :skeleton="tracks ? 0 : 10"
       :show-artist="false"
       scroll
       show-status

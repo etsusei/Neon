@@ -1,6 +1,7 @@
 <template>
   <div class="album-wrapper">
     <detail-hero
+      :loading="!albumName"
       :cover="imgCover"
       :title="albumName"
       :owner-name="artistName"
@@ -8,7 +9,7 @@
       :description="detail"
     />
     <div class="list-section">
-      <album-row :tracks="songs"/>
+      <album-row :tracks="songs" :skeleton="albumName ? 0 : 10"/>
     </div>
   </div>
 </template>
@@ -26,12 +27,7 @@ export default {
   props:['albumId'],
   data() {
     return {
-      songs: [
-        {
-          name: "",
-          id: null,
-        },
-      ],
+      songs: [],
       albumName: "",
       artistImg: "",
       imgCover: "",

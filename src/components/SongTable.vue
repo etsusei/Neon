@@ -11,14 +11,14 @@
       <div
         v-for="(song, index) in songs"
         :key="song.id || index"
-        class="st-row"
+        class="st-row reveal"
         :class="{ 'track-unavailable': song.unavailable }"
         @click="$emit('play', index)"
       >
         <div
           v-if="showCover"
           class="st-cover"
-          :style="song.cover ? { backgroundImage: `url(${thumb(song.cover, 100)})` } : null"
+          v-bg-fade="song.cover ? thumb(song.cover, 100) : ''"
         ></div>
         <div v-else class="st-index">{{ index + 1 }}</div>
 
@@ -72,8 +72,21 @@
         </div>
       </div>
 
+      <!-- 加载骨架：歌曲还没到时占位，行高、列宽和真实行一致 -->
+      <template v-if="songs.length === 0 && skeleton > 0">
+        <div v-for="n in skeleton" :key="'sk-' + n" class="st-row st-row--skeleton" aria-hidden="true">
+          <div v-if="showCover" class="st-cover sk"></div>
+          <div v-else class="st-index"><span class="sk sk-line sk-index"></span></div>
+          <div class="st-title"><span class="sk sk-line" :style="{ width: skWidth(n, 0) }"></span></div>
+          <div v-if="showAlbum" class="st-cell st-album"><span class="sk sk-line" :style="{ width: skWidth(n, 1) }"></span></div>
+          <div v-if="showArtist" class="st-cell st-artist"><span class="sk sk-line" :style="{ width: skWidth(n, 2) }"></span></div>
+          <div class="st-sub"><span class="sk sk-line sk-sub" :style="{ width: skWidth(n, 3) }"></span></div>
+          <div class="st-actions"></div>
+        </div>
+      </template>
+
       <template v-if="showStatus">
-        <div class="st-status" v-if="loading">
+        <div class="st-status" v-if="loading && !(songs.length === 0 && skeleton > 0)">
           <i class="fa fa-spinner fa-spin"></i>
           <span>加载中...</span>
         </div>
@@ -112,7 +125,9 @@ export default {
     scroll: { type: Boolean, default: false },
     showStatus: { type: Boolean, default: false },
     loading: { type: Boolean, default: false },
-    hasMore: { type: Boolean, default: false }
+    hasMore: { type: Boolean, default: false },
+    // 没有歌曲时显示的骨架行数（宿主加载中传入，加载完传 0）
+    skeleton: { type: Number, default: 0 }
   },
   emits: ['play', 'remove', 'load-more'],
   data() {
@@ -134,6 +149,11 @@ export default {
     }
   },
   methods: {
+    // 骨架每行每列给不同宽度，看起来不像整齐的色条
+    skWidth(n, col) {
+      const widths = [[52, 70, 44, 61, 38, 66], [46, 58, 34, 50, 62, 40], [40, 54, 62, 36, 48, 58], [30, 42, 26, 38, 46, 34]];
+      return widths[col][n % 6] + '%';
+    },
     thumb,
     subtitle(song) {
       if (this.showArtist && song.artist) return song.artist.name;
@@ -239,6 +259,28 @@ export default {
     .st-btn {
       color: var(--ink-2);
     }
+  }
+}
+
+.st-row--skeleton {
+  cursor: default;
+  pointer-events: none;
+
+  .sk-line {
+    display: block;
+  }
+
+  .st-cover {
+    box-shadow: none;
+  }
+
+  .sk-index {
+    width: 14px;
+    margin: 0 auto;
+  }
+
+  .sk-sub {
+    height: 10px;
   }
 }
 

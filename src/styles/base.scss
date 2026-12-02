@@ -92,3 +92,92 @@ textarea,
   user-select: text;
   -webkit-touch-callout: default;
 }
+
+/* 加载骨架：玻璃层级色块 + 缓慢呼吸（我的歌单、我的歌单详情、SongTable 共用） */
+.sk {
+  background: var(--glass-l2-strong);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+.sk-line {
+  height: 12px;
+  border-radius: 6px;
+}
+
+@keyframes sk-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+  }
+}
+
+/* 内容出现：骨架换成内容时快速淡入，而不是直接跳出来。
+   只写 from，结束值就是元素本来的透明度（不可播的灰显行等不受影响）；
+   动画只在元素插入或刚加上 reveal 类时播放一次，之后的重渲染不会重复 */
+.reveal {
+  animation: reveal-in 0.28s ease-out both;
+}
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 封面卡片网格（首页、搜索、歌手专辑）的骨架卡：沿用各自 .cover-warpper / .cover 的尺寸 */
+.cover-warpper.is-skeleton {
+  pointer-events: none;
+
+  .sk-name {
+    display: inline-block;
+    width: 62%;
+    height: 12px;
+    vertical-align: middle;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    animation: none;
+  }
+}
+
+/* v-bg-fade（utils/bgFade.js）：背景图画在 ::after 上，加载完淡入；元素自身底色当占位。
+   :where 让 position 的优先级为 0，本来就是绝对定位的元素（如详情页模糊背景）不受影响 */
+:where(.bg-fade) {
+  position: relative;
+}
+
+.bg-fade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--bg-fade-img) center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 0.3s ease-out;
+  pointer-events: none;
+}
+
+.bg-fade.bg-ready::after {
+  opacity: 1;
+}
+
+.bg-fade.bg-instant::after {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-fade::after {
+    transition: none;
+  }
+}

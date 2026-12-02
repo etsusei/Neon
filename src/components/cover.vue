@@ -1,8 +1,14 @@
 <template>
   <div class="cover-container" ref="scrollContainer" @scroll="handleScroll">
-    <div class="cover-warpper" v-for="(track,$index) in displayedCovers" :key="$index">
+    <template v-if="cover === null">
+      <div v-for="n in 8" :key="'sk-' + n" class="cover-warpper is-skeleton" aria-hidden="true">
+        <div class="cover sk"></div>
+        <div class="name"><span class="sk sk-line sk-name"></span></div>
+      </div>
+    </template>
+    <div class="cover-warpper reveal" v-for="(track,$index) in displayedCovers" :key="$index">
       <router-link :to="{name:'Album',params:{albumId:`${track.id}`}}">
-        <div class="cover" :style="{ backgroundImage:`url(${thumb(track.picUrl, 300)})`}"></div>
+        <div class="cover" v-bg-fade="thumb(track.picUrl, 300)"></div>
       </router-link>
       <div class="name">{{track.name}}</div>
     </div>

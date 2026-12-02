@@ -1,6 +1,7 @@
 <template>
   <song-table
     :songs="rows"
+    :skeleton="loading && rows.length === 0 ? 10 : 0"
     scroll
     show-status
     :loading="loading"

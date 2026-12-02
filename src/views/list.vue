@@ -1,6 +1,7 @@
 <template>
   <div class="album-wrapper">
     <detail-hero
+      :loading="!listName"
       :cover="imgCover"
       :title="listName"
       :owner-name="creatorName"
@@ -8,7 +9,7 @@
       :description="detail"
     />
     <div class="list-section">
-      <list-row :tracks="this.songlist" :editable="canEdit" @remove-track="removeTrack"/>
+      <list-row :tracks="songlist" :editable="canEdit" :skeleton="songlist.length || noMore ? 0 : 10" @remove-track="removeTrack"/>
       <!-- 懒加载哨兵：滚动接近底部时触发加载下一批 -->
       <div ref="sentinel" class="load-sentinel">
         <span v-if="loading">加载中…</span>

@@ -1,8 +1,6 @@
 <template>
   <div class="skeleton-image" :class="{ 'loaded': isLoaded, 'circle': circle }">
-    <div v-if="!isLoaded" class="skeleton-placeholder">
-      <div class="skeleton-shimmer"></div>
-    </div>
+    <div v-if="!isLoaded" class="skeleton-placeholder"></div>
     <img
       :class="{ visible: isLoaded }"
       :src="displaySrc"
@@ -109,8 +107,8 @@ export default {
   left: 0;
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, #e0e0e0 25%, #f5f5f5 50%, #e0e0e0 75%);
-  background-size: 200% 100%;
+  background: var(--glass-l2-strong);
+  animation: sk-pulse 1.4s ease-in-out infinite;
   overflow: hidden;
   border-radius: inherit;
 }
@@ -148,8 +146,8 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f0f0f0;
-  color: #999;
+  background: var(--glass-l2);
+  color: var(--ink-3);
   
   i {
     font-size: 24px;

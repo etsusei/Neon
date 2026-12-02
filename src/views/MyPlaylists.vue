@@ -85,7 +85,7 @@
       <div
         v-for="playlist in playlists"
         :key="playlist.id"
-        class="playlist-item"
+        class="playlist-item reveal"
         :class="{ 'selected': selectedIds.includes(playlist.id) }"
         @click="selectMode ? toggleSelect(playlist.id) : goToPlaylist(playlist.id)"
       >
@@ -98,7 +98,7 @@
               @change="toggleSelect(playlist.id)"
             />
           </div>
-          <div class="playlist-cover" :style="{ backgroundImage: `url(${thumb(playlist.cover || defaultCover, 300)})` }"></div>
+          <div class="playlist-cover" v-bg-fade="thumb(playlist.cover || defaultCover, 300)"></div>
           <div class="playlist-info">
             <div class="playlist-name">{{ playlist.name }}</div>
             <div class="playlist-count">
@@ -621,36 +621,13 @@ export default {
   pointer-events: none;
 }
 
-.sk {
-  background: var(--glass-l2-strong);
-  animation: sk-pulse 1.4s ease-in-out infinite;
-}
-
 .sk-line {
-  height: 12px;
-  border-radius: 6px;
   margin: 4px 0;
 }
 
 .sk-line--sub {
   width: 22%;
   height: 10px;
-}
-
-@keyframes sk-pulse {
-  0%,
-  100% {
-    opacity: 0.5;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sk {
-    animation: none;
-  }
 }
 
 .empty-state {

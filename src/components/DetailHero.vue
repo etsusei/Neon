@@ -1,14 +1,18 @@
 <template>
   <!-- 详情页头部（专辑 / 歌单 / 歌手）：模糊封面 + 暗色压层，文字固定用白色，深浅模式都清楚 -->
   <section class="hero" :class="{ 'hero--round': round }">
-    <div class="hero-bg" :style="cover ? { backgroundImage: `url(${cover})` } : null"></div>
+    <div class="hero-bg" v-bg-fade="cover"></div>
     <div class="hero-scrim"></div>
     <div class="hero-inner">
-      <div class="hero-cover" :style="cover ? { backgroundImage: `url(${cover})` } : null"></div>
-      <div class="hero-info">
+      <div class="hero-cover" :class="loading ? 'sk' : 'reveal'" v-bg-fade="loading ? '' : cover"></div>
+      <div class="hero-info hero-info--skeleton" v-if="loading" aria-hidden="true">
+        <span class="sk sk-line sk-title"></span>
+        <span class="sk sk-line sk-owner" v-if="!round"></span>
+      </div>
+      <div class="hero-info reveal" v-else>
         <h2 class="hero-title">{{ title }}</h2>
         <div class="hero-owner" v-if="ownerName">
-          <span class="hero-avatar" v-if="ownerAvatar" :style="{ backgroundImage: `url(${ownerAvatar})` }"></span>
+          <span class="hero-avatar" v-if="ownerAvatar" v-bg-fade="ownerAvatar"></span>
           <span class="hero-owner-name">{{ ownerName }}</span>
         </div>
         <p class="hero-desc" v-if="description">{{ description }}</p>
@@ -27,7 +31,9 @@ export default {
     ownerAvatar: { type: String, default: '' },
     description: { type: String, default: '' },
     // 歌手页：圆形头像
-    round: { type: Boolean, default: false }
+    round: { type: Boolean, default: false },
+    // 数据还没到：封面和文字显示骨架，到了以后淡入
+    loading: { type: Boolean, default: false }
   }
 };
 </script>
@@ -173,6 +179,35 @@ export default {
 
   .hero-title {
     font-size: 24px;
+  }
+}
+
+/* 头部骨架：压在暗色压层上，用浅色半透明块 */
+.hero .sk {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hero-info--skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+
+  .sk-line {
+    display: block;
+  }
+
+  .sk-title {
+    width: 260px;
+    max-width: 80%;
+    height: 24px;
+    border-radius: 8px;
+  }
+
+  .sk-owner {
+    width: 120px;
+    height: 14px;
   }
 }
 </style>

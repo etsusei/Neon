@@ -2,8 +2,14 @@
   <div class="home-warpper">
     <h1>热门歌单</h1>
     <div class="list-card">
-      <div class="trending-row" ref="trendingContainer" @scroll="handleTrendingScroll">
-        <div class="cover-warpper" v-for="(track, $index) in displayedTrendList" :key="'trend-'+$index">
+      <div class="trending-row" ref="trendingContainer" v-scroll-fade @scroll="handleTrendingScroll">
+        <template v-if="!trendReady">
+          <div v-for="n in 6" :key="'sk-' + n" class="cover-warpper is-skeleton" aria-hidden="true">
+            <div class="cover sk"></div>
+            <div class="name"><span class="sk sk-line sk-name"></span></div>
+          </div>
+        </template>
+        <div class="cover-warpper reveal" v-for="(track, $index) in displayedTrendList" :key="'trend-'+$index">
           <router-link :to="{name:'List',params:{listId:`${track.id}`}}">
             <div class="cover">
               <skeleton-image :src="track.coverImgUrl" alt="cover" />
@@ -24,8 +30,14 @@
     </div>
     <h1>排行榜</h1>
     <div class="list-card">
-      <div class="ranking-row" ref="rankingContainer" @scroll="handleRankingScroll">
-        <div class="cover-warpper" v-for="(track, $index) in displayedRankList" :key="'rank-'+$index">
+      <div class="ranking-row" ref="rankingContainer" v-scroll-fade @scroll="handleRankingScroll">
+        <template v-if="!rankReady">
+          <div v-for="n in 6" :key="'sk-' + n" class="cover-warpper is-skeleton" aria-hidden="true">
+            <div class="cover sk"></div>
+            <div class="name"><span class="sk sk-line sk-name"></span></div>
+          </div>
+        </template>
+        <div class="cover-warpper reveal" v-for="(track, $index) in displayedRankList" :key="'rank-'+$index">
           <router-link :to="{name:'List',params:{listId:`${track.id}`}}">
             <div class="cover">
               <skeleton-image :src="track.coverImgUrl" alt="cover" />
@@ -61,6 +73,9 @@ export default {
     return{
       trendList: [],
       rankList: [],
+      // 接口返回前显示骨架卡（失败也结束骨架，避免一直转）
+      trendReady: false,
+      rankReady: false,
       // Trending懒加载状态
       trendingDisplayCount: PAGE_SIZE,
       trendingLoading: false,
@@ -93,6 +108,8 @@ export default {
         if(result.data.code=="200"){
           this.trendList=result.data.playlists;
         }
+      }).finally(() => {
+        this.trendReady = true;
       })
     },
     getRankList(){
@@ -102,6 +119,8 @@ export default {
         }
       }).catch(err => {
         console.error('getRank error:', err);
+      }).finally(() => {
+        this.rankReady = true;
       })
     },
     handleImageError(e, track) {

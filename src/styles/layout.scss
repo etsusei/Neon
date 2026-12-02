@@ -504,9 +504,9 @@ a.router-link-active.router-link-exact-active {
   background: transparent;
 }
 
-/* 内容区上下边缘渐隐：滚出去的内容淡出，而不是被面板边缘硬切。
-   只在那一侧确实有内容被裁掉时出现（AppMainLayout 按滚动位置切 fade-top / fade-bottom），
-   用注册过的自定义属性让渐隐高度平滑过渡 */
+/* 滚动容器上下边缘渐隐（v-scroll-fade，见 utils/scrollFade.js）：滚出去的内容淡出，而不是被边缘硬切。
+   只在那一侧确实有内容被裁掉时出现（指令按滚动位置切 fade-top / fade-bottom），
+   用注册过的自定义属性让渐隐高度平滑过渡。深度可用 --fade-top-size / --fade-bottom-size 覆盖 */
 @property --fade-top {
   syntax: '<length>';
   inherits: false;
@@ -519,7 +519,7 @@ a.router-link-active.router-link-exact-active {
   initial-value: 0px;
 }
 
-.projects-section .projects-section-content {
+.scroll-fade {
   --fade-top: 0px;
   --fade-bottom: 0px;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
@@ -527,10 +527,10 @@ a.router-link-active.router-link-exact-active {
   transition: --fade-top 0.25s ease, --fade-bottom 0.25s ease;
 
   &.fade-top {
-    --fade-top: 40px;
+    --fade-top: var(--fade-top-size, 40px);
   }
 
   &.fade-bottom {
-    --fade-bottom: 56px;
+    --fade-bottom: var(--fade-bottom-size, 56px);
   }
 }

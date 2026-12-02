@@ -1,6 +1,6 @@
 <template>
   <div class="artist-wrapper">
-    <detail-hero :cover="imgCover" :title="artistName" round />
+    <detail-hero :loading="!artistName" :cover="imgCover" :title="artistName" round />
 
     <div class="artist-tabs neon-seg" role="tablist" aria-label="歌手内容">
       <button
@@ -60,8 +60,11 @@ export default {
     getAlbum(){
       getArtistAlbum(this.artistId).then((result)=>{
         if(result.data.code=="200"){
-          this.albums=result.data.hotAlbums;
+          this.albums=result.data.hotAlbums || [];
         }
+      }).catch(() => {
+        // 失败也结束骨架
+        this.albums = [];
       })
     }
   },
