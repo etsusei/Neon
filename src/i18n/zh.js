@@ -3,7 +3,7 @@ export default {
   // 面板标题（按路由名）
   'route.Home': '首页',
   'route.MyPlaylists': '我的歌单',
-  'route.MyPlaylistDetail': '歌单',
+  'route.MyPlaylistDetail': '我的歌单',
   'route.List': '歌单',
   'route.Artist': '歌手',
   'route.Album': '专辑',

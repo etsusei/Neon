@@ -2,7 +2,7 @@
 export default {
   'route.Home': 'Home',
   'route.MyPlaylists': 'My Playlists',
-  'route.MyPlaylistDetail': 'Playlist',
+  'route.MyPlaylistDetail': 'My Playlist',
   'route.List': 'Playlist',
   'route.Artist': 'Artist',
   'route.Album': 'Album',

@@ -54,6 +54,7 @@ import { thumb } from '../utils/imgThumb'
 import SongTable from '../components/SongTable.vue'
 import { toSongRow } from '../utils/songRow'
 import { getSkeletonCount, setSkeletonCount } from '../utils/skeletonCount'
+import { getAllSongsBatched } from '../api/neteaseApi'
 
 export default {
   name: 'MyPlaylistDetail',
@@ -65,6 +66,9 @@ export default {
     return {
       playlist: {},
       songs: [],
+      // 网易云歌曲详情（song_id → 完整歌曲对象）：自建歌单只存了歌手名 / 专辑名，
+      // 补上详情后歌手、专辑才有 ID 可以跳转，也能带上 VIP 和不可播放状态
+      details: {},
       // 首次加载时头部和列表显示骨架；移除歌曲后的刷新保留现有内容，不闪骨架
       loading: true,
       // 骨架行数按这个歌单上次的歌曲数画（我的歌单列表页也会记下各歌单的歌曲数），最多 10 行
@@ -75,7 +79,7 @@ export default {
   computed: {
     // 自建歌单的歌曲转成播放器 / SongTable 通用的 al/ar 形状
     tracks() {
-      return this.songs.map(s => ({
+      return this.songs.map(s => this.details[s.song_id] || ({
         id: s.song_id,
         name: s.song_name,
         ar: [{ name: s.artist }],
@@ -106,12 +110,23 @@ export default {
         if (songsRes.data.code === 200) {
           this.songs = songsRes.data.data
           setSkeletonCount(`playlist:local:${this.id}`, this.songs.length)
+          this.loadDetails()
         }
       } catch (err) {
         console.error('Load playlist error:', err)
       } finally {
         this.loading = false
       }
+    },
+    // 后台补网易云详情，按批到达就更新；失败的歌保持只有名字（不能点，但能播）
+    async loadDetails() {
+      const missing = this.songs.filter(s => s.song_id && !this.details[s.song_id])
+      if (missing.length === 0) return
+      await getAllSongsBatched(missing.map(s => ({ id: s.song_id })), batch => {
+        const next = { ...this.details }
+        batch.forEach(song => { if (song && song.id) next[song.id] = song })
+        this.details = next
+      })
     },
     playAll() {
       if (this.songs.length === 0) return
