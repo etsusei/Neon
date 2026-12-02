@@ -68,7 +68,20 @@
       </label>
     </div>
 
-    <div class="playlists-list" v-if="playlists.length > 0">
+    <!-- 加载中：和真实列表同尺寸的骨架，避免先闪"还没有歌单"、再一下子铺开 -->
+    <div class="playlists-list" v-if="loading && playlists.length === 0" aria-busy="true">
+      <div v-for="n in skeletonCount" :key="'sk-' + n" class="playlist-item is-skeleton" aria-hidden="true">
+        <div class="playlist-content-wrapper">
+          <div class="playlist-cover sk"></div>
+          <div class="playlist-info">
+            <div class="sk sk-line" :style="{ width: skeletonWidths[n % skeletonWidths.length] }"></div>
+            <div class="sk sk-line sk-line--sub"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="playlists-list" v-else-if="playlists.length > 0">
       <div
         v-for="playlist in playlists"
         :key="playlist.id"
@@ -133,7 +146,11 @@ export default {
       // 歌单来源：netease=网易云账号歌单，local=自建账号歌单
       source: 'local',
       hasNetease: false,
-      hasLocal: false
+      hasLocal: false,
+      // 首次加载 / 切换来源时显示骨架；新建、删除后的刷新保留现有列表，不闪骨架
+      loading: true,
+      skeletonCount: 8,
+      skeletonWidths: ['46%', '62%', '38%', '54%', '70%', '42%']
     }
   },
   computed: {
@@ -151,6 +168,7 @@ export default {
       this.loadPlaylists()
     },
     async loadPlaylists() {
+      this.loading = true
       try {
         if (this.source === 'netease') {
           const profile = getNeteaseProfile()
@@ -173,6 +191,8 @@ export default {
         }
       } catch (err) {
         console.error('Load playlists error:', err)
+      } finally {
+        this.loading = false
       }
     },
     async createNewPlaylist() {
@@ -535,6 +555,8 @@ export default {
   width: 48px;
   height: 48px;
   border-radius: 8px;
+  /* 封面图片到之前先有个底色占位，不会从空白突然出现 */
+  background-color: var(--glass-l2);
   background-size: cover;
   background-position: center;
   flex-shrink: 0;
@@ -590,6 +612,44 @@ export default {
 @media (hover: none) {
   .playlist-actions {
     opacity: 1;
+  }
+}
+
+/* 骨架：用玻璃层级色块 + 缓慢呼吸，和真实条目同尺寸（手机端双列网格同样适用） */
+.playlist-item.is-skeleton {
+  cursor: default;
+  pointer-events: none;
+}
+
+.sk {
+  background: var(--glass-l2-strong);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+.sk-line {
+  height: 12px;
+  border-radius: 6px;
+  margin: 4px 0;
+}
+
+.sk-line--sub {
+  width: 22%;
+  height: 10px;
+}
+
+@keyframes sk-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
   }
 }
 
