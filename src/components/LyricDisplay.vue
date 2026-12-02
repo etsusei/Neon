@@ -1,7 +1,7 @@
 <template>
   <div
     class="lyric-container"
-    :class="{ immersive, 'dark-mode': immersive && lyricDarkMode }"
+    :class="{ immersive, 'dark-mode': immersive && lyricDarkMode, 'no-line-filter': noLineFilter }"
     ref="container"
   >
     <div 
@@ -53,7 +53,10 @@ export default {
       currentLineIndex: -1,
       loading: false,
       userScrolling: false,
-      scrollTimer: null
+      scrollTimer: null,
+      // Safari/WebKit（iPad、iPhone 上所有浏览器、Mac Safari）：逐行 filter 模糊在带遮罩的滚动容器里
+      // 滚动时偶尔画出彩色竖线，这些浏览器上不用逐行滤镜，只保留透明度和缩放
+      noLineFilter: typeof window !== 'undefined' && !window.chrome && /AppleWebKit/.test(navigator.userAgent)
     };
   },
   computed: {
@@ -267,6 +270,10 @@ export default {
     color: var(--lyric-muted);
     opacity: 0.75;
   }
+}
+
+.lyric-container.immersive.no-line-filter .lyric-line {
+  filter: none !important;
 }
 
 .lyric-container.immersive {

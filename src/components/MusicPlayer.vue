@@ -447,14 +447,7 @@ export default {
       if (nextMode === 'shuffle') {
         this.generateShuffledIndices();
       }
-      
-      // Show a short feedback message.
-      const modeNames = {
-        'sequence': 'Sequence',
-        'shuffle': 'Shuffle',
-        'repeat-one': 'Repeat One'
-      };
-      ElMessage.success(`Switched to ${modeNames[nextMode]}`);
+      // 不再弹提示：按钮图标本身就显示当前模式，连点时提示会叠成一列
     },
     // Generate shuffled playback order.
     generateShuffledIndices() {

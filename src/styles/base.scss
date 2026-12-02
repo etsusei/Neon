@@ -46,13 +46,15 @@ a {
 .vip-badge {
   display: inline-block;
   margin-left: 6px;
-  padding: 0 5px;
-  border: 1px solid #f6002e;
+  padding: 0 4px;
+  /* 跟随界面字色（浅/深背景自动切换），不用品牌红，免得在玻璃上跳出来 */
+  border: 1px solid var(--ink-3, rgba(0, 0, 0, 0.48));
   border-radius: 4px;
-  color: #f6002e;
-  font-size: 11px;
+  color: var(--ink-2, rgba(0, 0, 0, 0.62));
+  font-size: 10px;
   font-weight: 600;
-  line-height: 16px;
+  letter-spacing: 0.04em;
+  line-height: 14px;
   white-space: nowrap;
   vertical-align: 1px;
 }
@@ -72,4 +74,21 @@ a {
     min-height: 100vh;
     min-height: -webkit-fill-available;
   }
+}
+
+/* 应用里的文字默认不可选中：连点按钮（尤其 iPad 上快速点按）会把附近的文字选中并弹出系统菜单。
+   输入框、可编辑区域照常可选；管理后台的表格需要复制内容，保持可选 */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+.admin-layout {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }

@@ -17,6 +17,9 @@ import { glassMode, registerGlassPanel } from '../utils/glassPanels';
 
 export default {
   name: 'LiquidCard',
+  // 必须声明：否则父组件的 @click 既会透传成根元素的原生监听、又会收到这里 $emit 的 click，点一次触发两次
+  // （返回键会连退两页）
+  emits: ['click'],
   props: {
     // Custom class for external styling overrides
     customClass: {

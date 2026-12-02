@@ -108,7 +108,12 @@
 
       <div class="projects-section">
         <liquid-card border-radius="32px">
-          <div class="projects-section-content">
+          <div
+            ref="pageScroller"
+            class="projects-section-content"
+            :class="{ 'fade-top': fadeTop, 'fade-bottom': fadeBottom }"
+            @scroll.passive="updateScrollFade"
+          >
             <div class="projects-section-header">
               <p>{{ $route.name }}</p>
               <p class="time">{{ dateToday }}</p>
@@ -185,7 +190,10 @@ export default {
   emits: ['toggle-dark-mode'],
   data() {
     return {
-      search: ''
+      search: '',
+      // 内容区上下边缘的渐隐：只在那一侧还有被裁掉的内容时出现（顶部未滚动时标题不被淡掉）
+      fadeTop: false,
+      fadeBottom: false
     };
   },
   computed: {
@@ -200,14 +208,29 @@ export default {
     // iOS/Safari 走 backdrop-filter，回弹不会错位；而且 iOS PWA 冷启动视口算小时要靠划一下（回弹）恢复，
     // 关掉回弹会让底部黑边一直留着
     if (isLiquidGlassSupported()) document.documentElement.classList.add('app-shell');
+    // 内容高度会随路由切换、懒加载、图片加载变化，观察内部尺寸变化重新判断渐隐
+    const scroller = this.$refs.pageScroller;
+    this.fadeObserver = new ResizeObserver(this.updateScrollFade);
+    this.fadeObserver.observe(scroller);
+    if (scroller.firstElementChild) {
+      for (const child of scroller.children) this.fadeObserver.observe(child);
+    }
+    this.updateScrollFade();
   },
   beforeUnmount() {
     document.documentElement.classList.remove('app-shell');
+    this.fadeObserver?.disconnect();
   },
   methods: {
     searchClick() {
       if (!this.search) return;
       this.$router.push({ name: 'Search', params: { keyword: this.search } });
+    },
+    updateScrollFade() {
+      const el = this.$refs.pageScroller;
+      if (!el) return;
+      this.fadeTop = el.scrollTop > 2;
+      this.fadeBottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
     },
     safeGoBack() {
       if (this.$route.name === 'Home') return;

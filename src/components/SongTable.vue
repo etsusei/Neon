@@ -33,6 +33,7 @@
             class="st-link"
             :title="song.album.name"
             :to="{ name: 'Album', params: { albumId: `${song.album.id}` } }"
+            @click.stop
           >{{ song.album.name }}</router-link>
           <span v-else-if="song.album" :title="song.album.name">{{ song.album.name }}</span>
         </div>
@@ -43,6 +44,7 @@
             class="st-link"
             :title="song.artist.name"
             :to="{ name: 'Artist', params: { artistId: `${song.artist.id}` } }"
+            @click.stop
           >{{ song.artist.name }}</router-link>
           <span v-else-if="song.artist" :title="song.artist.name">{{ song.artist.name }}</span>
         </div>
