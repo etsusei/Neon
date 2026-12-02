@@ -325,8 +325,10 @@ html.app-shell body {
     display: none;
   }
 
+  /* iPad PWA（black-translucent）内容会顶到状态栏下面：上边留出安全区再加 16px，
+     面板上沿和高光不再压在状态栏里；桌面浏览器安全区为 0，仍是 24px */
   .app-content {
-    padding-top: 24px;
+    padding-top: max(24px, calc(env(safe-area-inset-top, 0px) + 16px));
   }
 
   .app-sidebar {
