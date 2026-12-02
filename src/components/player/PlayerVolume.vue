@@ -32,9 +32,17 @@
 <script>
 import PlayerIcon from './PlayerIcon.vue'
 
-// 网页能不能调音量：iOS / iPadOS 的浏览器忽略 audio.volume（只能用实体音量键），写进去读回来还是 1。
-// 按这个能力判断是否显示音量条，而不是按屏幕宽度（宽度判断会把小屏笔记本的音量条也藏掉）
-const VOLUME_ADJUSTABLE = (() => {
+// 网页能不能调音量：iOS / iPadOS 的浏览器忽略 audio.volume（只能用实体音量键）。
+// 按设备能力判断是否显示音量条，而不是按屏幕宽度（宽度判断会把小屏笔记本的音量条也藏掉）。
+// - iPhone / iPod：UA 里能直接认出来
+// - iPad：桌面版 Safari 的 UA 冒充 Mac，而且 volume 写进去能读回来（但实际无效），
+//   只能靠"自称 Mac 却有多点触控"认出来（Mac 没有触屏）
+// - 其他设备再用写入读回检测兜底（老版本 iOS 读回恒为 1）
+const IS_APPLE_TOUCH = typeof navigator !== 'undefined' && (
+  /iPhone|iPod|iPad/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+)
+const VOLUME_ADJUSTABLE = !IS_APPLE_TOUCH && (() => {
   try {
     const probe = new Audio()
     probe.volume = 0.5
