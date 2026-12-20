@@ -1,11 +1,7 @@
 const state = {
-    tracks: [{
-        id: 0,
-        name: "",
-        artist: "",
-        album: ""
-    }],
+    tracks: [],
     playback: {
+        requestId: 0,
         requestedTrackIndex: undefined,
         currentTrackIndex: null,
         isPlaying: false,

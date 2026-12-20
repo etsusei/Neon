@@ -27,12 +27,13 @@
       <span v-else-if="loading" class="play-all-btn sk sk-btn" aria-hidden="true"></span>
     </div>
 
+    <button v-if="error" class="neon-btn neon-btn--secondary" @click="loadPlaylist">{{ $t('common.retry') }}</button>
     <song-table
-      v-if="songs.length > 0 || loading"
+      v-else-if="songs.length > 0 || loading"
       class="songs-list"
       :songs="rows"
       :skeleton="loading ? skeletonRows : 0"
-      removable
+      :removable="!removing"
       @play="playSong"
       @remove="removeSong"
     />
@@ -46,7 +47,8 @@
 </template>
 
 <script>
-import { getPlaylistSongs, removeSongFromPlaylist, getMyPlaylists } from '../api/userApi'
+import { latestRequest } from '../utils/latestRequest'
+import { getPlaylist, removeSongFromPlaylist } from '../api/userApi'
 import { mapMutations } from 'vuex'
 import { ElMessage } from 'element-plus/es/components/message'
 import { ElMessageBox } from 'element-plus/es/components/message-box'
@@ -65,6 +67,10 @@ export default {
   data() {
     return {
       playlist: {},
+      request: latestRequest(),
+      signal: null,
+      error: false,
+      removing: false,
       songs: [],
       // 网易云歌曲详情（song_id → 完整歌曲对象）：自建歌单只存了歌手名 / 专辑名，
       // 补上详情后歌手、专辑才有 ID 可以跳转，也能带上 VIP 和不可播放状态
@@ -97,36 +103,34 @@ export default {
       toPlay: 'RequestTrackPlayback'
     }),
     async loadPlaylist() {
+      const id = this.id
+      const signal = this.signal = this.request.begin()
       this.loading = true
+      this.error = this.removing = false
+      this.playlist = {}
+      this.songs = []
+      this.details = {}
+      this.skeletonRows = getSkeletonCount(`playlist:local:${id}`, 10, 10)
       try {
-        // Get playlist info
-        const playlistsRes = await getMyPlaylists()
-        if (playlistsRes.data.code === 200) {
-          this.playlist = playlistsRes.data.data.find(p => p.id == this.id) || {}
-        }
-        
-        // Get songs
-        const songsRes = await getPlaylistSongs(this.id)
-        if (songsRes.data.code === 200) {
-          this.songs = songsRes.data.data
-          setSkeletonCount(`playlist:local:${this.id}`, this.songs.length)
-          this.loadDetails()
-        }
-      } catch (err) {
-        console.error('Load playlist error:', err)
+        const { data } = await getPlaylist(id, signal)
+        if (signal.aborted) return
+        if (data.code !== 200 || String(data.data?.id) !== String(id)) throw new Error('Missing playlist')
+        this.playlist = data.data
+        this.songs = data.data.songs
+        setSkeletonCount(`playlist:local:${id}`, this.songs.length)
+        this.loadDetails(signal)
+      } catch {
+        if (!signal.aborted) this.error = true
       } finally {
-        this.loading = false
+        if (!signal.aborted) this.loading = false
       }
     },
-    // 后台补网易云详情，按批到达就更新；失败的歌保持只有名字（不能点，但能播）
-    async loadDetails() {
-      const missing = this.songs.filter(s => s.song_id && !this.details[s.song_id])
-      if (missing.length === 0) return
-      await getAllSongsBatched(missing.map(s => ({ id: s.song_id })), batch => {
-        const next = { ...this.details }
-        batch.forEach(song => { if (song && song.id) next[song.id] = song })
-        this.details = next
-      })
+    async loadDetails(signal) {
+      const tracks = this.songs.map(s => ({ id: s.song_id }))
+      await getAllSongsBatched(tracks, batch => {
+        if (signal.aborted) return
+        batch.forEach(song => { this.details[song.id] = song })
+      }, { signal })
     },
     playAll() {
       if (this.songs.length === 0) return
@@ -138,6 +142,11 @@ export default {
       this.$store.commit('SetSingleTrackPlayback', false)
     },
     async removeSong(song) {
+      if (this.removing || this.loading || !this.playlist.id) return
+      const { id } = this.playlist
+      const { song_id: songId } = song
+      const signal = this.signal
+      this.removing = true
       try {
         await ElMessageBox.confirm(this.$t('list.removeConfirm', { name: song.song_name }), this.$t('list.removeTitle'), {
           confirmButtonText: this.$t('list.removeOk'),
@@ -146,21 +155,25 @@ export default {
           // 不锁滚动，避免滚动条消失导致布局跳动
           lockScroll: false
         })
-        
-        const res = await removeSongFromPlaylist(this.id, song.song_id)
-        if (res.data.code === 200) {
-          this.loadPlaylist()
-          ElMessage.success(this.$t('list.removed'))
-        }
+
+        if (signal.aborted || String(this.id) !== String(id)) return
+        await removeSongFromPlaylist(id, songId)
+        if (signal.aborted) return
+        this.songs = this.songs.filter(s => s.song_id !== songId)
+        setSkeletonCount(`playlist:local:${id}`, this.songs.length)
+        ElMessage.success(this.$t('list.removed'))
       } catch (err) {
-        if (err !== 'cancel') {
-          ElMessage.error(this.$t('list.removeFailed'))
-        }
+        if (!signal.aborted && err !== 'cancel' && err !== 'close') ElMessage.error(this.$t('list.removeFailed'))
+      } finally {
+        if (!signal.aborted) this.removing = false
       }
     }
   },
-  mounted() {
-    this.loadPlaylist()
+  watch: {
+    id: { immediate: true, handler: 'loadPlaylist' }
+  },
+  beforeUnmount() {
+    this.request.cancel()
   }
 }
 </script>
@@ -192,7 +205,7 @@ export default {
   background: rgba(0, 0, 0, 0.1);
   cursor: pointer;
   transition: all 0.2s;
-  
+
   &:hover {
     background: rgba(0, 0, 0, 0.2);
   }
@@ -238,13 +251,13 @@ export default {
 
 .playlist-meta {
   margin-left: 16px;
-  
+
   h1 {
     margin: 0;
     font-size: 22px;
     color: var(--text-primary);
   }
-  
+
   p {
     margin: 6px 0 0;
     color: var(--text-secondary);
@@ -273,7 +286,7 @@ export default {
   text-align: center;
   padding: 60px 20px;
   color: var(--ink-3);
-  
+
   i {
     font-size: 48px;
     margin-bottom: 16px;

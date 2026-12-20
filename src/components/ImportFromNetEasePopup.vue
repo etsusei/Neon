@@ -9,43 +9,43 @@
               <i class="fa fa-times"></i>
             </div>
           </div>
-          
+
           <!-- 搜索区域 -->
           <div class="search-section">
-            <input 
-              v-model="userId" 
+            <input
+              v-model="userId" :disabled="importing"
               :placeholder="$t('import.uidPlaceholder')"
               @keyup.enter="searchPlaylists"
             />
-            <button class="neon-btn neon-btn--primary" @click="searchPlaylists" :disabled="!userId.trim() || searching">
+            <button class="neon-btn neon-btn--primary" @click="searchPlaylists" :disabled="!userId.trim() || searching || importing">
               <i class="fa" :class="searching ? 'fa-spinner fa-spin' : 'fa-search'"></i>
               {{ searching ? $t('import.searching') : $t('import.search') }}
             </button>
           </div>
-          
+
           <div class="hint">
             {{ $t('import.hint') }}
           </div>
-          
+
           <!-- 歌单列表 -->
           <div class="playlists-section" v-if="playlists.length > 0">
             <div class="select-bar">
               <label class="checkbox-label">
-                <input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll" />
+                <input type="checkbox" :disabled="importing" :checked="isAllSelected" @change="toggleSelectAll" />
                 {{ $t('import.selectAll', { n: selectedIds.length, total: playlists.length }) }}
               </label>
             </div>
-            
+
             <div class="playlists-list">
-              <div 
-                v-for="playlist in playlists" 
-                :key="playlist.id" 
+              <div
+                v-for="playlist in playlists"
+                :key="playlist.id"
                 class="playlist-item"
                 :class="{ selected: selectedIds.includes(playlist.id) }"
                 @click="toggleSelect(playlist.id)"
               >
-                <input 
-                  type="checkbox" 
+                <input
+                  type="checkbox" :disabled="importing"
                   :checked="selectedIds.includes(playlist.id)"
                   @click.stop
                   @change="toggleSelect(playlist.id)"
@@ -58,11 +58,18 @@
               </div>
             </div>
           </div>
-          
+
           <div class="empty-state" v-else-if="searched && !searching">
             <p>{{ $t('import.empty') }}</p>
           </div>
-          
+
+          <div v-if="report && !importing" class="hint import-result" role="status">
+            {{ $t('import.summary', report) }}
+            <div v-if="report.missing">{{ $t('import.partial') }}</div>
+            <div v-for="item in failures" :key="item.id">
+              {{ item.name }} · {{ item.missing ? $t('import.missing', { n: item.missing }) : $t('import.failed') }}
+            </div>
+          </div>
           <!-- 导入按钮 -->
           <div class="action-bar" v-if="playlists.length > 0">
             <div class="progress-info" v-if="importing">
@@ -73,9 +80,9 @@
                 {{ $t('import.progress', { i: importProgress + 1, n: selectedIds.length, s: songProgress, total: songTotal }) }}
               </div>
             </div>
-            <button 
+            <button
               class="import-btn neon-btn neon-btn--primary"
-              @click="importSelected" 
+              @click="importSelected()"
               :disabled="selectedIds.length === 0 || importing"
             >
               <i class="fa" :class="importing ? 'fa-spinner fa-spin' : 'fa-download'"></i>
@@ -89,8 +96,11 @@
 </template>
 
 <script>
-import { createPlaylist, addSongToPlaylist } from '../api/userApi'
-import { apiClient } from '../api/http'
+import { latestRequest } from '../utils/latestRequest'
+import { captureSession, isCurrentSession } from '../utils/localAuth'
+import { getNeteaseUserPlaylists } from '../api/neteaseUserApi'
+import { getPlayListInfo, getAllSongsBatched } from '../api/neteaseApi'
+import { restoreBackup } from '../api/library'
 import { ElMessage } from 'element-plus/es/components/message'
 import { thumb } from '../utils/imgThumb'
 
@@ -105,6 +115,9 @@ export default {
   data() {
     return {
       userId: '',
+      request: latestRequest(),
+      failures: [],
+      report: null,
       playlists: [],
       selectedIds: [],
       searching: false,
@@ -121,31 +134,35 @@ export default {
       return this.playlists.length > 0 && this.selectedIds.length === this.playlists.length
     }
   },
+  beforeUnmount() {
+    this.request.cancel()
+  },
   methods: {
     thumb,
     async searchPlaylists() {
-      if (!this.userId.trim()) return
-      
+      const uid = this.userId.trim()
+      if (!uid || this.importing) return
+      const signal = this.request.begin()
       this.searching = true
       this.searched = false
       this.playlists = []
       this.selectedIds = []
-      
+      this.failures = []
+      this.report = null
       try {
-        const res = await apiClient.get(`user/playlist?uid=${encodeURIComponent(this.userId.trim())}`)
-        if (res.data.code === 200 && res.data.playlist) {
-          // 过滤掉"喜欢的音乐"等系统歌单，只保留用户创建的
-          this.playlists = res.data.playlist.filter(p => p.creator.userId == this.userId)
-        }
-      } catch (err) {
-        console.error('Search error:', err)
-        ElMessage.error(this.$t('import.searchFailed'))
+        const data = await getNeteaseUserPlaylists(uid, signal)
+        if (!signal.aborted) this.playlists = data.filter(p => String(p.creator?.userId) === uid)
+      } catch {
+        if (!signal.aborted) ElMessage.error(this.$t('import.searchFailed'))
       } finally {
-        this.searching = false
-        this.searched = true
+        if (!signal.aborted) {
+          this.searching = false
+          this.searched = true
+        }
       }
     },
     toggleSelect(id) {
+      if (this.importing) return
       const index = this.selectedIds.indexOf(id)
       if (index > -1) {
         this.selectedIds.splice(index, 1)
@@ -154,6 +171,7 @@ export default {
       }
     },
     toggleSelectAll() {
+      if (this.importing) return
       if (this.isAllSelected) {
         this.selectedIds = []
       } else {
@@ -161,85 +179,73 @@ export default {
       }
     },
     async importSelected() {
-      if (this.selectedIds.length === 0) return
-      
+      if (!this.selectedIds.length || this.importing) return
+      const signal = this.request.begin()
+      const session = captureSession()
+      const selected = new Set(this.selectedIds)
+      const playlists = this.playlists.filter(p => selected.has(p.id))
+      const retryIds = new Set(this.failures.map(p => p.id))
+      const report = { n: 0, skipped: 0, failed: 0, missing: 0 }
+      const failures = []
       this.importing = true
       this.importProgress = 0
-      
       try {
-        for (const playlistId of this.selectedIds) {
-          const playlist = this.playlists.find(p => p.id === playlistId)
-          if (!playlist) continue
-          
-          // 获取歌单详情（包含 trackIds）
-          const detailRes = await apiClient.get(`playlist/detail?id=${playlistId}`)
-          if (detailRes.data.code !== 200) continue
-          
-          const detail = detailRes.data.playlist
-          const trackIds = detail.trackIds || []
-          
-          if (trackIds.length === 0) {
-            this.importProgress++
-            continue
-          }
-          
-          // 批量获取歌曲详情（每次最多500首）
-          const ids = trackIds.map(t => t.id).join(',')
-          const songRes = await apiClient.get(`song/detail?ids=${ids}`)
-          if (songRes.data.code !== 200) continue
-          
-          // 按 trackIds 的原始顺序排列歌曲
-          const songsMap = new Map()
-          for (const song of (songRes.data.songs || [])) {
-            songsMap.set(song.id, song)
-          }
-          const tracks = trackIds.map(t => songsMap.get(t.id)).filter(Boolean)
-          
-          // 创建本地歌单
-          const createRes = await createPlaylist(playlist.name, thumb(playlist.coverImgUrl, 300))
-          if (createRes.data.code !== 200) continue
-          
-          const newPlaylistId = createRes.data.data.id
-          
-          // 更新进度显示
+        for (const playlist of playlists) {
+          if (signal.aborted || !isCurrentSession(session, true)) return
           this.currentPlaylistName = playlist.name
-          this.songProgress = 0
-          this.songTotal = tracks.length
-          
-          // 反向添加歌曲（因为后端按 added_at DESC 排序，所以最后添加的会显示在最前）
-          // 这样导入后显示顺序就和原歌单一致
-          for (let i = tracks.length - 1; i >= 0; i--) {
-            const track = tracks[i]
-            const song = {
-              id: track.id,
-              name: track.name,
-              artist: track.ar && track.ar[0] ? track.ar[0].name : '',
-              album: track.al ? track.al.name : '',
-              cover: track.al ? track.al.picUrl : ''
+          this.songProgress = this.songTotal = 0
+          let missing = 0
+          try {
+            const { data } = await getPlayListInfo(playlist.id, signal)
+            if (signal.aborted) return
+            const ids = data.playlist?.trackIds
+            if (data.code !== 200 || !Array.isArray(ids)) throw new Error('Missing playlist')
+            this.songTotal = ids.length
+            const { songs, missingIds } = await getAllSongsBatched(ids, (batch, start, length) => {
+              if (!signal.aborted) this.songProgress += length
+            }, { batchSize: 100, signal })
+            if (signal.aborted || !isCurrentSession(session, true)) return
+            missing = missingIds.length + Math.max(0, (data.playlist.trackCount || 0) - ids.length)
+            if (missing) throw new Error('Incomplete playlist')
+            const entry = {
+              name: playlist.name, cover: thumb(playlist.coverImgUrl, 300),
+              songs: songs.map(track => ({
+                song_id: String(track.id), song_name: track.name,
+                artist: track.ar?.[0]?.name || '', album: track.al?.name || '', cover: track.al?.picUrl || ''
+              }))
             }
-            await addSongToPlaylist(newPlaylistId, song)
-            this.songProgress = tracks.length - i
-            
-            // 每首歌之间等待 50ms
-            if (i > 0) {
-              await new Promise(r => setTimeout(r, 50))
-            }
+            const result = await restoreBackup({ version: '2.0', playlists: [entry] },
+              { retry: retryIds.has(playlist.id), signal })
+            report.n += result.imported
+            report.skipped += result.skipped
+          } catch {
+            if (signal.aborted) return
+            report.failed++
+            report.missing += missing
+            failures.push({ id: playlist.id, name: playlist.name, missing })
           }
-          
           this.importProgress++
         }
-        
-        ElMessage.success(this.$t('import.done', { n: this.importProgress }))
-        this.$emit('imported')
-        this.close()
-      } catch (err) {
-        console.error('Import error:', err)
-        ElMessage.error(this.$t('import.failed'))
+        if (signal.aborted) return
+        this.report = report
+        this.failures = failures
+        this.selectedIds = failures.map(p => p.id)
+        if (report.n || report.skipped) this.$emit('imported')
+        if (!failures.length) {
+          ElMessage.success(this.$t('import.summary', report))
+          this.importing = false
+          this.close()
+        }
       } finally {
-        this.importing = false
+        if (!signal.aborted) this.importing = false
       }
     },
     close() {
+      this.request.cancel()
+      if (this.importing) this.$emit('imported')
+      this.importing = this.searching = false
+      this.report = null
+      this.failures = []
       this.userId = ''
       this.playlists = []
       this.selectedIds = []
@@ -263,6 +269,11 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.import-result {
+  max-height: 100px;
+  overflow: auto;
 }
 
 .import-popup {

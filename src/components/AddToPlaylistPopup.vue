@@ -18,8 +18,8 @@
         </div>
 
         <div class="popup-source-switch neon-seg" v-if="hasNetease && hasLocal">
-          <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
-          <button :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
+          <button :disabled="saving" :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
+          <button :disabled="saving" :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
         </div>
 
         <div class="create-new">
@@ -28,7 +28,7 @@
             :placeholder="$t('common.newPlaylist')"
             @keyup.enter="createAndAdd"
           />
-          <button class="neon-btn neon-btn--primary" @click="createAndAdd" :disabled="!newPlaylistName.trim()" :aria-label="$t('add.createAndAdd')">
+          <button class="neon-btn neon-btn--primary" @click="createAndAdd" :disabled="saving || !newPlaylistName.trim()" :aria-label="$t('add.createAndAdd')">
             <i class="fa fa-plus"></i>
           </button>
         </div>
@@ -47,7 +47,8 @@
         </div>
         
         <div class="empty-state" v-else>
-          <p>{{ $t('add.empty') }}</p>
+          <button v-if="loadError" class="neon-btn neon-btn--secondary" @click="loadPlaylists">{{ $t('common.retry') }}</button>
+          <p v-else>{{ $t(loading ? 'common.loading' : 'add.empty') }}</p>
         </div>
         </div>
       </div>
@@ -57,9 +58,11 @@
 </template>
 
 <script>
-import { getMyPlaylists, createPlaylist, addSongToPlaylist } from '../api/userApi'
-import { getNeteaseUserPlaylists, createNeteasePlaylist, addTracksToNeteasePlaylist } from '../api/neteaseUserApi'
-import { isNeteaseLoggedIn, getNeteaseProfile } from '../utils/neteaseAuth'
+import { latestRequest } from '../utils/latestRequest'
+import { loadUserPlaylists } from '../api/library'
+import { createPlaylist, addSongToPlaylist } from '../api/userApi'
+import { createNeteasePlaylist, addTracksToNeteasePlaylist } from '../api/neteaseUserApi'
+import { isNeteaseLoggedIn } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
 import { thumb } from '../utils/imgThumb'
 
@@ -78,6 +81,11 @@ export default {
   data() {
     return {
       playlists: [],
+      request: latestRequest(),
+      action: latestRequest(),
+      loading: false,
+      saving: false,
+      loadError: false,
       newPlaylistName: '',
       defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg',
       // 目标歌单来源：netease=网易云账号歌单，local=自建账号歌单
@@ -88,7 +96,9 @@ export default {
   },
   watch: {
     show(val) {
+      this.cancel()
       if (val) {
+        this.playlists = []
         this.hasNetease = isNeteaseLoggedIn()
         this.hasLocal = !!localStorage.getItem('auth_token')
         this.source = this.hasNetease ? 'netease' : 'local'
@@ -96,91 +106,81 @@ export default {
       }
     }
   },
+  beforeUnmount() {
+    this.cancel()
+  },
   methods: {
     thumb,
+    cancel() {
+      this.request.cancel()
+      this.action.cancel()
+      this.saving = this.loading = false
+    },
     switchSource(source) {
-      if (this.source === source) return
+      if (this.saving || this.source === source) return
       this.source = source
       this.playlists = []
       this.loadPlaylists()
     },
     async loadPlaylists() {
+      const source = this.source
+      const signal = this.request.begin()
+      this.loading = true
+      this.loadError = false
       try {
-        if (this.source === 'netease') {
-          const profile = getNeteaseProfile()
-          if (!profile || !profile.userId) return
-          const res = await getNeteaseUserPlaylists(profile.userId)
-          if (res.data.code === 200) {
-            // 只能往自己创建的歌单里加歌，收藏的歌单不显示
-            this.playlists = (res.data.playlist || [])
-              .filter(p => p.creator && p.creator.userId === profile.userId)
-              .map(p => ({ id: p.id, name: p.name, cover: p.coverImgUrl, song_count: p.trackCount }))
-          }
-          return
-        }
-        const res = await getMyPlaylists()
-        if (res.data.code === 200) {
-          this.playlists = res.data.data
-        }
-      } catch (err) {
-        console.error('Load playlists error:', err)
+        const playlists = await loadUserPlaylists(source, signal)
+        if (!signal.aborted) this.playlists = playlists.filter(p => source !== 'netease' || p.isOwn)
+      } catch {
+        if (!signal.aborted) this.loadError = true
+      } finally {
+        if (!signal.aborted) this.loading = false
       }
     },
-    async createAndAdd() {
+    createAndAdd() {
       if (!this.newPlaylistName.trim()) return
-
-      try {
-        if (this.source === 'netease') {
-          const res = await createNeteasePlaylist(this.newPlaylistName.trim())
-          const newId = res.data.playlist?.id || res.data.id
-          if (res.data.code === 200 && newId) {
-            await this.addToPlaylist({ id: newId, name: this.newPlaylistName.trim() })
-            this.newPlaylistName = ''
-          } else {
-            ElMessage.error(res.data.msg || this.$t('add.createFailed'))
-          }
-          return
-        }
-        // 创建歌单，用歌曲封面作为默认封面
-        const res = await createPlaylist(this.newPlaylistName.trim(), this.song.cover)
-        if (res.data.code === 200) {
-          const newPlaylist = res.data.data
-          await this.addToPlaylist(newPlaylist)
-          this.newPlaylistName = ''
-        }
-      } catch (err) {
-        ElMessage.error(this.$t('add.createFailed'))
-      }
+      return this.addToPlaylist(null)
     },
     async addToPlaylist(playlist) {
-      if (!this.song || !this.song.id) {
+      if (this.saving || (playlist && !this.playlists.includes(playlist))) return
+      if (!this.song?.id) {
         ElMessage.error(this.$t('add.incomplete'))
         return
       }
-
+      const signal = this.action.begin()
+      const song = { ...this.song }
+      const netease = this.source === 'netease'
+      let target = playlist
+      this.saving = true
       try {
-        if (this.source === 'netease') {
-          const res = await addTracksToNeteasePlaylist(playlist.id, this.song.id)
-          if (res.data.code === 200 || res.data.body?.code === 200) {
-            ElMessage.success(this.$t('add.added', { name: playlist.name }))
-            this.close()
-          } else if (res.data.code === 502) {
-            ElMessage.warning(this.$t('add.exists'))
-          } else {
-            ElMessage.error(res.data.msg || res.data.message || this.$t('add.failed'))
-          }
-          return
+        if (!target) {
+          const name = this.newPlaylistName.trim()
+          const response = netease ? await createNeteasePlaylist(name) : await createPlaylist(name, song.cover)
+          if (signal.aborted) return
+          const id = netease ? response.data.playlist?.id || response.data.id : response.data.data?.id
+          if (response.data.code !== 200 || !id) throw new Error('Create failed')
+          target = { name, id }
+          this.newPlaylistName = ''
+          this.loadPlaylists()
         }
-        const res = await addSongToPlaylist(playlist.id, this.song)
-        if (res.data.code === 200) {
-          ElMessage.success(this.$t('add.added', { name: playlist.name }))
+        const res = netease ? await addTracksToNeteasePlaylist(target.id, song.id)
+          : await addSongToPlaylist(target.id, song)
+        if (signal.aborted) return
+        if ((netease && res.data.code === 502) || (!netease && res.data.data?.added === false)) {
+          ElMessage.warning(this.$t('add.exists'))
+        } else if (res.data.code === 200 || res.data.body?.code === 200) {
+          ElMessage.success(this.$t('add.added', { name: target.name }))
           this.close()
+        } else {
+          ElMessage.error(res.data.msg || res.data.message || this.$t('add.failed'))
         }
-      } catch (err) {
-        ElMessage.error(this.$t('add.failed'))
+      } catch {
+        if (!signal.aborted) ElMessage.error(this.$t(target ? 'add.failed' : 'add.createFailed'))
+      } finally {
+        if (!signal.aborted) this.saving = false
       }
     },
     close() {
+      this.cancel()
       this.$emit('close')
     }
   }

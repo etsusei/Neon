@@ -137,6 +137,7 @@
     </div>
 
     <music-player />
+    <download-progress />
     <!-- 移动端底部导航（桌面端由 CSS 隐藏） -->
     <bottom-nav
       class="mobile-bottom-nav"
@@ -150,6 +151,7 @@
 </template>
 
 <script>
+import DownloadProgress from './DownloadProgress.vue';
 import MusicPlayer from './MusicPlayer.vue';
 import LyricDisplay from './LyricDisplay.vue';
 import LiquidCard from './LiquidCard.vue';
@@ -159,6 +161,7 @@ import { isLiquidGlassSupported } from '../utils/liquidGlass';
 export default {
   name: 'AppMainLayout',
   components: {
+    DownloadProgress,
     MusicPlayer,
     LyricDisplay,
     LiquidCard,

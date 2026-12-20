@@ -3,23 +3,23 @@
     <!-- 页面标题已由面板头部显示（MyPlaylists），这里只放来源切换和操作按钮 -->
     <div class="header" v-if="(hasNetease && hasLocal) || source === 'local'">
       <div class="source-switch neon-seg" v-if="hasNetease && hasLocal">
-        <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
-        <button :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
+        <button :disabled="busy" :class="{ active: source === 'netease' }" @click="switchSource('netease')">{{ $t('common.netease') }}</button>
+        <button :disabled="busy" :class="{ active: source === 'local' }" @click="switchSource('local')">{{ $t('common.local') }}</button>
       </div>
       <div class="header-actions" v-if="source === 'local'">
         <template v-if="selectMode">
           <span class="select-hint">{{ $t('my.selected', { n: selectedIds.length }) }}</span>
-          <button class="neon-btn neon-btn--secondary" @click="cancelSelect">{{ $t('common.cancel') }}</button>
-          <button class="neon-btn neon-btn--primary" @click="confirmExport" :disabled="selectedIds.length === 0">
+          <button class="neon-btn neon-btn--secondary" :disabled="busy" @click="cancelSelect">{{ $t('common.cancel') }}</button>
+          <button class="neon-btn neon-btn--primary" @click="confirmExport" :disabled="busy || selectedIds.length === 0">
             <i class="fa fa-download"></i> {{ $t('my.exportSelected') }}
           </button>
         </template>
         <template v-else>
-          <button class="neon-btn neon-btn--secondary" @click="enterSelectMode">
+          <button class="neon-btn neon-btn--secondary" :disabled="busy" @click="enterSelectMode">
             <i class="fa fa-download"></i> {{ $t('my.export') }}
           </button>
           <div class="import-dropdown" :class="{ open: showImportMenu }">
-            <button class="neon-btn neon-btn--secondary" @click="showImportMenu = !showImportMenu">
+            <button class="neon-btn neon-btn--secondary" :disabled="busy" @click="showImportMenu = !showImportMenu">
               <i class="fa fa-upload"></i> {{ $t('my.import') }} <i class="fa fa-caret-down"></i>
             </button>
             <div class="dropdown-menu" v-if="showImportMenu" @click.stop>
@@ -32,34 +32,34 @@
             </div>
           </div>
         </template>
-        <input 
-          ref="importInput" 
-          type="file" 
-          accept=".json" 
-          style="display: none" 
+        <input
+          ref="importInput"
+          type="file"
+          accept=".json"
+          style="display: none"
           @change="handleImport"
         />
       </div>
     </div>
-    
+
     <!-- 从网易云导入弹窗 -->
-    <ImportFromNetEasePopup 
-      :show="showNetEaseImport" 
+    <ImportFromNetEasePopup
+      :show="showNetEaseImport"
       @close="showNetEaseImport = false"
       @imported="loadPlaylists"
     />
 
     <div class="create-playlist" v-if="!selectMode">
-      <input 
-        v-model="newPlaylistName" 
+      <input
+        v-model="newPlaylistName"
         :placeholder="$t('common.newPlaylist')"
         @keyup.enter="createNewPlaylist"
       />
-      <button class="neon-btn neon-btn--primary" @click="createNewPlaylist" :disabled="!newPlaylistName.trim()" :aria-label="$t('common.newPlaylist')">
+      <button class="neon-btn neon-btn--primary" @click="createNewPlaylist" :disabled="busy || !newPlaylistName.trim()" :aria-label="$t('common.newPlaylist')">
         <i class="fa fa-plus"></i>
       </button>
     </div>
-    
+
     <!-- 选择模式下的全选 -->
     <div class="select-all-bar" v-if="selectMode && playlists.length > 0">
       <label class="checkbox-label">
@@ -92,8 +92,8 @@
         <div class="playlist-content-wrapper">
           <!-- 选择模式下显示勾选框 -->
           <div class="checkbox-wrapper" v-if="selectMode" @click.stop>
-            <input 
-              type="checkbox" 
+            <input
+              type="checkbox"
               :checked="selectedIds.includes(playlist.id)"
               @change="toggleSelect(playlist.id)"
             />
@@ -112,6 +112,7 @@
       </div>
     </div>
 
+    <button v-else-if="loadError" class="neon-btn neon-btn--secondary" @click="loadPlaylists">{{ $t('common.retry') }}</button>
     <div class="empty-state" v-else>
       <i class="fa fa-music"></i>
       <p>{{ $t('my.empty') }}</p>
@@ -120,9 +121,11 @@
 </template>
 
 <script>
-import { getMyPlaylists, createPlaylist, deletePlaylist, exportPlaylists, importPlaylists } from '../api/userApi'
-import { getNeteaseUserPlaylists, createNeteasePlaylist, deleteNeteasePlaylist, unsubscribeNeteasePlaylist } from '../api/neteaseUserApi'
-import { isNeteaseLoggedIn, getNeteaseProfile } from '../utils/neteaseAuth'
+import { latestRequest } from '../utils/latestRequest'
+import { loadUserPlaylists, restoreBackup } from '../api/library'
+import { createPlaylist, deletePlaylist, exportPlaylists } from '../api/userApi'
+import { createNeteasePlaylist, deleteNeteasePlaylist, unsubscribeNeteasePlaylist } from '../api/neteaseUserApi'
+import { isNeteaseLoggedIn } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
 import { ElMessageBox } from 'element-plus/es/components/message-box'
 import { thumb } from '../utils/imgThumb'
@@ -131,13 +134,17 @@ import { getSkeletonCount, setSkeletonCount } from '../utils/skeletonCount'
 
 export default {
   name: 'MyPlaylists',
-  // Trigger rebuild for styles
   components: {
     ImportFromNetEasePopup
   },
   data() {
     return {
       playlists: [],
+      request: latestRequest(),
+      task: latestRequest(),
+      busy: false,
+      loadError: false,
+      retryFile: '',
       newPlaylistName: '',
       defaultCover: 'https://p2.music.126.net/6y-UleORITEDbvrOLV0Q8A==/5639395138885805.jpg',
       selectMode: false,
@@ -162,52 +169,40 @@ export default {
   methods: {
     thumb,
     switchSource(source) {
-      if (this.source === source) return
+      if (this.source === source || this.busy) return
+      this.showImportMenu = false
       this.source = source
       this.playlists = []
       this.cancelSelect()
       this.loadPlaylists()
     },
     async loadPlaylists() {
-      // 骨架行数按上次实际的歌单数画，加载完不会多出来再收缩
-      this.skeletonCount = getSkeletonCount(`playlists:${this.source}`, 4, 8)
+      const source = this.source
+      const signal = this.request.begin()
+      this.skeletonCount = getSkeletonCount(`playlists:${source}`, 4, 8)
       this.loading = true
+      this.loadError = false
       try {
-        if (this.source === 'netease') {
-          const profile = getNeteaseProfile()
-          if (!profile || !profile.userId) return
-          const res = await getNeteaseUserPlaylists(profile.userId)
-          if (res.data.code === 200) {
-            this.playlists = (res.data.playlist || []).map(p => ({
-              id: p.id,
-              name: p.name,
-              cover: p.coverImgUrl,
-              song_count: p.trackCount,
-              isOwn: !!(p.creator && p.creator.userId === profile.userId)
-            }))
-          }
-          return
-        }
-        const res = await getMyPlaylists()
-        if (res.data.code === 200) {
-          this.playlists = res.data.data
-        }
-      } catch (err) {
-        console.error('Load playlists error:', err)
+        const playlists = await loadUserPlaylists(source, signal)
+        if (signal.aborted) return
+        this.playlists = playlists
+        setSkeletonCount(`playlists:${source}`, playlists.length)
+        playlists.forEach(p => setSkeletonCount(`playlist:${source}:${p.id}`, Number(p.song_count) || 0))
+      } catch {
+        if (!signal.aborted) this.loadError = true
       } finally {
-        this.loading = false
-        setSkeletonCount(`playlists:${this.source}`, this.playlists.length)
-        // 顺便记下每个歌单的歌曲数，歌单详情页的骨架行数用
-        this.playlists.forEach(p => setSkeletonCount(`playlist:${this.source}:${p.id}`, Number(p.song_count) || 0))
+        if (!signal.aborted) this.loading = false
       }
     },
     async createNewPlaylist() {
-      if (!this.newPlaylistName.trim()) return
-
+      if (!this.newPlaylistName.trim() || this.busy) return
+      this.busy = true
+      const signal = this.task.begin()
       try {
         const res = this.source === 'netease'
           ? await createNeteasePlaylist(this.newPlaylistName.trim())
           : await createPlaylist(this.newPlaylistName.trim())
+        if (signal.aborted) return
         if (res.data.code === 200) {
           this.newPlaylistName = ''
           this.loadPlaylists()
@@ -216,10 +211,15 @@ export default {
           ElMessage.error(res.data.msg || this.$t('my.createFailed'))
         }
       } catch (err) {
-        ElMessage.error(this.$t('my.createFailed'))
+        if (!signal.aborted) ElMessage.error(this.$t('my.createFailed'))
+      } finally {
+        this.busy = false
       }
     },
     async confirmDelete(playlist) {
+      if (this.busy || !this.playlists.includes(playlist)) return
+      const signal = this.task.begin()
+      this.busy = true
       const isNetease = this.source === 'netease'
       const isUnsubscribe = isNetease && !playlist.isOwn
       try {
@@ -235,6 +235,7 @@ export default {
           }
         )
 
+        if (signal.aborted || !this.playlists.includes(playlist)) return
         let res
         if (isUnsubscribe) {
           res = await unsubscribeNeteasePlaylist(playlist.id)
@@ -243,6 +244,7 @@ export default {
         } else {
           res = await deletePlaylist(playlist.id)
         }
+        if (signal.aborted) return
         if (res.data.code === 200) {
           this.loadPlaylists()
           ElMessage.success(this.$t(isUnsubscribe ? 'my.unsubscribed' : 'my.deleted'))
@@ -250,9 +252,9 @@ export default {
           ElMessage.error(res.data.msg || this.$t('my.actionFailed'))
         }
       } catch (err) {
-        if (err !== 'cancel') {
-          ElMessage.error(this.$t('my.actionFailed'))
-        }
+        if (!signal.aborted && err !== 'cancel' && err !== 'close') ElMessage.error(this.$t('my.actionFailed'))
+      } finally {
+        this.busy = false
       }
     },
     goToPlaylist(id) {
@@ -273,6 +275,7 @@ export default {
       this.selectedIds = []
     },
     toggleSelect(id) {
+      if (this.busy) return
       const index = this.selectedIds.indexOf(id)
       if (index > -1) {
         this.selectedIds.splice(index, 1)
@@ -281,6 +284,7 @@ export default {
       }
     },
     toggleSelectAll() {
+      if (this.busy) return
       if (this.isAllSelected) {
         this.selectedIds = []
       } else {
@@ -288,37 +292,28 @@ export default {
       }
     },
     async confirmExport() {
-      if (this.selectedIds.length === 0) return
-      
+      if (this.busy || !this.selectedIds.length) return
+      this.busy = true
+      const signal = this.task.begin()
+      const ids = this.selectedIds.slice()
       try {
-        // 获取所有歌单数据
-        const res = await exportPlaylists()
-        if (res.data.code === 200) {
-          // 只导出选中的歌单
-          const allData = res.data.data
-          const filteredPlaylists = allData.playlists.filter(p => 
-            this.selectedIds.includes(p.id)
-          )
-          
-          const exportData = {
-            ...allData,
-            playlists: filteredPlaylists
-          }
-          
-          const dataStr = JSON.stringify(exportData, null, 2)
-          const blob = new Blob([dataStr], { type: 'application/json' })
-          const url = URL.createObjectURL(blob)
-          const link = document.createElement('a')
-          link.href = url
-          link.download = `neon-playlists-${new Date().toISOString().split('T')[0]}.json`
-          link.click()
-          URL.revokeObjectURL(url)
-          
-          ElMessage.success(this.$t('my.exported', { n: filteredPlaylists.length }))
-          this.cancelSelect()
-        }
-      } catch (err) {
-        ElMessage.error(this.$t('my.exportFailed'))
+        const res = await exportPlaylists(ids)
+        if (signal.aborted) return
+        const backup = res.data.data
+        if (backup.playlists.length !== ids.length) throw new Error('Incomplete export')
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `neon-playlists-${new Date().toISOString().split('T')[0]}.json`
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 10000)
+        ElMessage.success(this.$t('my.exported', { n: backup.playlists.length }))
+        this.cancelSelect()
+      } catch {
+        if (!signal.aborted) ElMessage.error(this.$t('my.exportFailed'))
+      } finally {
+        this.busy = false
       }
     },
     // 导入相关方法
@@ -332,28 +327,38 @@ export default {
     },
     async handleImport(e) {
       const file = e.target.files[0]
-      if (!file) return
-      
+      if (this.busy || !file) return
+      const key = [file.name, file.size, file.lastModified].join('-')
+      const signal = this.task.begin()
+      this.busy = true
+      let completed = 0
       try {
-        const text = await file.text()
-        const data = JSON.parse(text)
-        
-        if (!data.playlists) {
-          ElMessage.error(this.$t('my.invalidImport'))
-          return
-        }
-        
-        const res = await importPlaylists(data)
-        if (res.data.code === 200) {
-          this.loadPlaylists()
-          ElMessage.success(res.data.msg)
-        }
+        const data = JSON.parse(await file.text())
+        if (signal.aborted) return
+        const summary = await restoreBackup(data, {
+          retry: key === this.retryFile, signal,
+          onProgress: result => { completed = result.imported + result.skipped }
+        })
+        if (signal.aborted) return
+        this.retryFile = ''
+        ElMessage.success(this.$t('my.importSummary', { ...summary, n: summary.imported }))
       } catch (err) {
-        ElMessage.error(this.$t('my.importFailed'))
+        if (signal.aborted) return
+        this.retryFile = key
+        const message = err instanceof RangeError || err.response?.status === 413 ? 'my.largeImport'
+          : err instanceof SyntaxError || err instanceof TypeError || err.response?.status === 400
+            ? 'my.invalidImport' : 'my.importFailed'
+        ElMessage.error(this.$t(message) + (completed ? ' · ' + this.$t('my.completed', { n: completed }) : ''))
       } finally {
+        if (!signal.aborted) this.loadPlaylists()
+        this.busy = false
         e.target.value = ''
       }
     }
+  },
+  beforeUnmount() {
+    this.request.cancel()
+    this.task.cancel()
   },
   mounted() {
     this.hasNetease = isNeteaseLoggedIn()

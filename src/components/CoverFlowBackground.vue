@@ -8,6 +8,7 @@
 
 <script>
 import { kickEnvelope } from '../utils/audioPulse';
+import { createProgram } from '../utils/glProgram';
 import GlassCompositor from '../utils/glassCompositor';
 
 /*
@@ -222,9 +223,10 @@ export default {
     // 是否显示封面颜色（播放中 / 展开播放器）；false 时是待机的光谱色。封面加载好之前保持光谱色
     coverActive: { type: Boolean, default: false },
     // 合成器模式：面板的玻璃效果画在这块画布里（见 utils/glassCompositor.js）
-    glassCompositor: { type: Boolean, default: false }
+    glassCompositor: { type: Boolean, default: false },
+    trackLuminance: { type: Boolean, default: true }
   },
-  emits: ['ready', 'glass-failed', 'luminance'],
+  emits: ['ready', 'glass-failed', 'restored', 'luminance'],
   computed: {
     grainStrength() {
       return GRAIN;
@@ -259,6 +261,8 @@ export default {
     this.spectralClock = 0;     // 光谱色游走的秒数（同上）
     this.frameCount = 0;
     this.extractToken = 0;
+    this.coverRequest = null;
+    this.lumPixels = null;
     this.reportedLum = null;
     this.compositor = null;
     this.buffer = null;
@@ -268,7 +272,7 @@ export default {
   },
   watch: {
     coverImage(newCover, oldCover) {
-      if (newCover && newCover !== oldCover) this.loadCover(newCover);
+      if (newCover !== oldCover) this.loadCover(newCover);
     },
     glassCompositor() {
       this.setupCompositor();
@@ -280,10 +284,7 @@ export default {
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     window.addEventListener('resize', this.onResize);
-    this.initGL();
-    this.animate();
-    this.$emit('ready');
-    if (this.coverImage) this.loadCover(this.coverImage);
+    this.startRenderer();
   },
   beforeUnmount() {
     this.pauseRendering();
@@ -293,41 +294,61 @@ export default {
       canvas.removeEventListener('webglcontextlost', this.onContextLost);
       canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
-    if (this.gl) {
-      [this.texCur, this.texPrev, this.texMask, this.texMask2].forEach(t => this.gl.deleteTexture(t));
-      this.gl.deleteProgram(this.program);
-      if (this.compositor) this.compositor.dispose();
-      const lose = this.gl.getExtension('WEBGL_lose_context');
-      if (lose) lose.loseContext();
-    }
+    const gl = this.gl;
+    this.disposeGL();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   },
   methods: {
+    startRenderer(restoring = false) {
+      try {
+        this.initGL();
+      } catch (error) {
+        this.disposeGL();
+        this.$emit('glass-failed');
+        // 无 WebGL 时保留原先 #141418 底色，通知父层使用浅色前景和 CSS 玻璃。
+        this.$emit('luminance', 0.08);
+        return;
+      }
+      if (restoring) this.$emit('restored');
+      if (!this.isPaused) this.animate();
+      this.$emit('ready');
+      if (this.coverImage) this.loadCover(this.coverImage);
+    },
+
+    disposeGL() {
+      this.cancelCover();
+      if (this.animationId != null) cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+      const gl = this.gl;
+      if (gl && !gl.isContextLost()) {
+        this.compositor?.dispose();
+        for (const tex of [this.texCur, this.texPrev, this.texMask, this.texMask2]) {
+          if (tex) gl.deleteTexture(tex);
+        }
+        if (this.program) gl.deleteProgram(this.program);
+        if (this.buffer) gl.deleteBuffer(this.buffer);
+      }
+      this.gl = this.program = this.compositor = this.buffer = null;
+      this.texCur = this.texPrev = this.texMask = this.texMask2 = null;
+      this.uniforms = {};
+      this.coverLoaded = false;
+      this.coverMix = this.lastFrameTime = this.frameCount = 0;
+      this.lumPixels = this.reportedLum = null;
+    },
+
     initGL() {
       const canvas = this.$refs.canvas;
       const gl = canvas.getContext('webgl', {
         antialias: false, alpha: false, depth: false, stencil: false, premultipliedAlpha: false,
         powerPreference: 'low-power'
       });
-      if (!gl) {
-        console.error('[CoverFlowBackground] WebGL unavailable');
-        return;
-      }
-      const compile = (type, src) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, src);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          console.error('[CoverFlowBackground]', gl.getShaderInfoLog(shader));
-        }
-        return shader;
-      };
-      const program = gl.createProgram();
-      gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
-      gl.linkProgram(program);
+      if (!gl) throw new Error('WebGL unavailable');
+      this.gl = gl;
+      const program = this.program = createProgram(gl, VERT, FRAG);
       gl.useProgram(program);
 
       const buffer = gl.createBuffer();
+      if (!buffer) throw new Error('WebGL buffer unavailable');
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       const position = gl.getAttribLocation(program, 'position');
@@ -339,8 +360,6 @@ export default {
       this.uniforms = {};
       UNIFORMS.forEach(n => { this.uniforms[n] = gl.getUniformLocation(program, n); });
 
-      this.gl = gl;
-      this.program = program;
       this.texCur = this.createTexture();
       this.texPrev = this.createTexture();
       this.texMask = this.createTexture();
@@ -370,6 +389,7 @@ export default {
     createTexture() {
       const gl = this.gl;
       const tex = gl.createTexture();
+      if (!tex) throw new Error('WebGL texture unavailable');
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -432,33 +452,50 @@ export default {
       return { canvas, avgLum: sum / (data.length / 4) };
     },
 
+    cancelCover() {
+      this.extractToken++;
+      if (this.coverRequest) {
+        this.coverRequest.onload = this.coverRequest.onerror = null;
+        this.coverRequest = null;
+      }
+    },
+
     loadCover(url) {
-      // 快速切歌时只认最后一次请求
-      const token = ++this.extractToken;
-      const img = new Image();
+      this.cancelCover();
+      if (!url || !this.gl) {
+        this.coverLoaded = false;
+        return;
+      }
+      const token = this.extractToken;
+      const img = this.coverRequest = new Image();
       img.crossOrigin = 'anonymous';
+      const failed = () => {
+        if (token !== this.extractToken) return;
+        this.coverRequest = null;
+        // 沿用原有淡出曲线回到光谱色，不再一直显示上一首的封面。
+        this.coverLoaded = false;
+      };
       img.onload = () => {
         if (token !== this.extractToken || !this.gl) return;
-        const { canvas, avgLum } = this.makeCoverTexture(img);
         const gl = this.gl;
-        [this.texCur, this.texPrev] = [this.texPrev, this.texCur];
-        gl.bindTexture(gl.TEXTURE_2D, this.texCur);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, canvas);
-        this.lumPrev = this.lumCur;
-        this.lumCur = avgLum;
-        // 封面色正显示着时交叉淡化（切歌）；还没显示封面色、或暂停中时直接到位
-        if (!this.coverLoaded || this.coverMix <= 0.001 || this.isPaused) {
-          this.mixStart = -Infinity;
-          if (this.isPaused) this.render(performance.now());
-        } else {
-          this.mixStart = performance.now();
+        try {
+          const { canvas, avgLum } = this.makeCoverTexture(img);
+          gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, canvas);
+          [this.texCur, this.texPrev] = [this.texPrev, this.texCur];
+          this.lumPrev = this.lumCur;
+          this.lumCur = avgLum;
+        } catch {
+          failed();
+          return;
         }
+        const instant = !this.coverLoaded || this.coverMix <= 0.001 || this.isPaused;
+        this.coverRequest = null;
         this.coverLoaded = true;
+        this.mixStart = instant ? -Infinity : performance.now();
+        if (this.isPaused) this.render(performance.now());
       };
-      img.onerror = (error) => {
-        if (token !== this.extractToken) return;
-        console.error('[CoverFlowBackground] Failed to load cover image:', error);
-      };
+      img.onerror = failed;
       img.src = url;
     },
 
@@ -479,13 +516,23 @@ export default {
       gl.vertexAttribPointer(this.positionLoc, 2, gl.FLOAT, false, 0, 0);
       let targetW = canvas.width;
       let targetH = canvas.height;
+      let rect;
       if (this.compositor) {
-        this.syncCanvasSize(canvas);
-        // 场景按 1/4 分辨率画进离屏纹理，合成时再叠上面板的玻璃
-        this.compositor.beginScene(this.sceneW, this.sceneH);
-        targetW = this.sceneW;
-        targetH = this.sceneH;
-      } else {
+        rect = this.syncCanvasSize(canvas);
+        try {
+          this.compositor.beginScene(this.sceneW, this.sceneH);
+          targetW = this.sceneW;
+          targetH = this.sceneH;
+        } catch {
+          // 设备不支持离屏目标时保留背景着色器，只降级玻璃。
+          this.compositor.dispose();
+          this.compositor = null;
+          this.$emit('glass-failed');
+          canvas.width = targetW = this.sceneW;
+          canvas.height = targetH = this.sceneH;
+        }
+      }
+      if (!this.compositor) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, canvas.width, canvas.height);
       }
@@ -521,14 +568,16 @@ export default {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // 每秒从实际画面采样一次亮度（读当前绑定的目标：合成模式下是小的场景纹理），父层据此切换界面字色
-      if (++this.frameCount % 30 === 1) this.sampleLuminance(targetW, targetH);
-      if (this.compositor) this.compositor.composite(canvas, GRAIN);
+      if (this.trackLuminance && ++this.frameCount % 30 === 1) this.sampleLuminance(targetW, targetH);
+      if (this.compositor) this.compositor.composite(canvas, GRAIN, rect);
     },
 
     sampleLuminance(w, h) {
       const gl = this.gl;
       if (!w || !h) return;
-      const pixels = new Uint8Array(w * h * 4);
+      // 保留原采样点和阈值，避免接近临界亮度时界面文字变色。
+      if (this.lumPixels?.length !== w * h * 4) this.lumPixels = new Uint8Array(w * h * 4);
+      const pixels = this.lumPixels;
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       let sum = 0;
       let n = 0;
@@ -545,7 +594,7 @@ export default {
     },
 
     animate() {
-      if (this.isPaused) return;
+      if (this.isPaused || !this.gl || this.gl.isContextLost()) return;
       this.animationId = requestAnimationFrame(this.animate);
       const now = performance.now();
       if (now - this.lastRenderTime < FRAME_INTERVAL) return;
@@ -564,7 +613,7 @@ export default {
 
     pauseRendering() {
       this.isPaused = true;
-      if (this.animationId) {
+      if (this.animationId != null) {
         cancelAnimationFrame(this.animationId);
         this.animationId = null;
       }
@@ -582,7 +631,7 @@ export default {
 
     onResize() {
       const canvas = this.$refs.canvas;
-      if (!canvas) return;
+      if (!canvas || !this.gl) return;
       this.sceneW = Math.max(1, Math.floor(window.innerWidth / DOWNSCALE));
       this.sceneH = Math.max(1, Math.floor(window.innerHeight / DOWNSCALE));
       if (this.compositor) {
@@ -604,19 +653,18 @@ export default {
         canvas.width = w;
         canvas.height = h;
       }
+      return rect;
     },
 
     onContextLost(e) {
       e.preventDefault();
-      if (this.animationId) cancelAnimationFrame(this.animationId);
-      this.animationId = null;
+      this.disposeGL();
+      this.$emit('glass-failed');
+      this.$emit('luminance', 0.08);
     },
 
     onContextRestored() {
-      this.initGL();
-      this.coverLoaded = false;
-      if (this.coverImage) this.loadCover(this.coverImage);
-      if (!this.isPaused) this.animate();
+      if (this.$refs.canvas && !this.gl) this.startRenderer(true);
     }
   }
 };

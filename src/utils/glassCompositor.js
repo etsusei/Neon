@@ -1,3 +1,4 @@
+import { createProgram } from './glProgram'
 import { getGlassOptics } from './liquidGlass'
 import { getGlassPanels } from './glassPanels'
 
@@ -154,25 +155,8 @@ void main() {
   gl_FragColor = vec4(mix(grained, glass, cover), 1.0);
 }`
 
-function compile(gl, type, src) {
-  const s = gl.createShader(type)
-  gl.shaderSource(s, src)
-  gl.compileShader(s)
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(s)
-    gl.deleteShader(s)
-    throw new Error('[GlassCompositor] shader: ' + log)
-  }
-  return s
-}
-
 function program(gl, frag, uniforms) {
-  const p = gl.createProgram()
-  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VERT))
-  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, frag))
-  gl.bindAttribLocation(p, 0, 'aPos')
-  gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('[GlassCompositor] link: ' + gl.getProgramInfoLog(p))
+  const p = createProgram(gl, VERT, frag, 'aPos')
   const u = {}
   uniforms.forEach(n => { u[n] = gl.getUniformLocation(p, n) })
   return { p, u }
@@ -189,7 +173,13 @@ function makeTarget(gl, w, h) {
   const fbo = gl.createFramebuffer()
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+  const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  if (!complete) {
+    gl.deleteFramebuffer(fbo)
+    gl.deleteTexture(tex)
+    throw new Error('WebGL framebuffer unavailable')
+  }
   return { tex, fbo, w, h }
 }
 
@@ -199,11 +189,14 @@ export default class GlassCompositor {
     const optics = getGlassOptics(opticsOverrides)
     this.optics = optics
 
+    this.box = new Float32Array(MAX_PANELS * 4)
+    this.shape = new Float32Array(MAX_PANELS * 4)
+    this.rad = new Float32Array(MAX_PANELS)
+    this.alpha = new Float32Array(MAX_PANELS)
+    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat', 'uGrain'])
     this.quad = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-
-    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat', 'uGrain'])
 
     // 折射查找表：127×1，R 通道 = 归一化位移量
     this.lut = gl.createTexture()
@@ -241,21 +234,24 @@ export default class GlassCompositor {
   }
 
   // 合成到画布：背景 + 面板区域的玻璃效果。canvasEl 用来换算视口坐标
-  composite(canvasEl, grain = 0) {
+  composite(canvasEl, grain = 0, rect = canvasEl.getBoundingClientRect()) {
     const gl = this.gl
-    const rect = canvasEl.getBoundingClientRect()
     const { opts, offsetScale, openExtent } = this.optics
-    const panels = getGlassPanels().slice(0, MAX_PANELS)
-    const box = new Float32Array(MAX_PANELS * 4)
-    const shape = new Float32Array(MAX_PANELS * 4)
-    const rad = new Float32Array(MAX_PANELS)
-    const alpha = new Float32Array(MAX_PANELS)
+    const panels = getGlassPanels(MAX_PANELS)
+    const { box, shape, rad, alpha } = this
     panels.forEach((pn, i) => {
       const x0 = pn.x, y0 = pn.y, x1 = pn.x + pn.w, y1 = pn.y + pn.h
       const ext = openExtent(pn.radius)
       const [top, right, bottom, left] = pn.open
-      box.set([x0, y0, x1, y1], i * 4)
-      shape.set([left ? x0 - ext : x0, top ? y0 - ext : y0, right ? x1 + ext : x1, bottom ? y1 + ext : y1], i * 4)
+      const start = i * 4
+      box[start] = x0
+      box[start + 1] = y0
+      box[start + 2] = x1
+      box[start + 3] = y1
+      shape[start] = left ? x0 - ext : x0
+      shape[start + 1] = top ? y0 - ext : y0
+      shape[start + 2] = right ? x1 + ext : x1
+      shape[start + 3] = bottom ? y1 + ext : y1
       rad[i] = pn.radius
       alpha[i] = pn.alpha
     })

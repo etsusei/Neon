@@ -12,7 +12,7 @@
             @keyup.enter="loadUsers(1)"
           />
         </IconField>
-        <Button label="新建用户" icon="pi pi-plus" @click="openCreateDialog" />
+        <Button label="新建用户" icon="pi pi-plus" :disabled="createLoading" @click="openCreateDialog" />
       </div>
     </div>
 
@@ -42,7 +42,7 @@
         <template #body="{ data }">
           <ToggleSwitch
             :modelValue="data.is_admin"
-            :disabled="data.id === currentUserId"
+            :disabled="data.id === currentUserId || pending.has(data.id)"
             :aria-label="`${data.username} 是否为管理员`"
             @update:modelValue="toggleAdmin(data, $event)"
           />
@@ -61,14 +61,14 @@
             size="small"
             :aria-label="`重置 ${data.username} 的密码`"
             v-tooltip.top="'重置密码'"
-            @click="openResetDialog(data)"
+            :disabled="resetLoading || pending.has(data.id)" @click="openResetDialog(data)"
           />
           <Button
             icon="pi pi-trash"
             severity="secondary"
             text
             size="small"
-            :disabled="data.id === currentUserId || data.is_admin"
+            :disabled="data.id === currentUserId || data.is_admin || pending.has(data.id)"
             :aria-label="`删除 ${data.username}`"
             v-tooltip.top="data.is_admin ? '请先取消管理员再删除' : '删除用户'"
             @click="confirmDelete(data)"
@@ -133,6 +133,7 @@
 
 <script>
 import dayjs from 'dayjs'
+import { latestRequest } from '../../utils/latestRequest'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import IconField from 'primevue/iconfield'
@@ -171,6 +172,9 @@ export default {
       pageSize: 10,
       search: '',
       loading: false,
+      pageRequest: latestRequest(),
+      pending: new Set(),
+      disposed: false,
       // 新建
       createDialog: false,
       createForm: { username: '', password: '', is_admin: false },
@@ -196,6 +200,7 @@ export default {
   watch: {
     // 输入即搜，停顿 300ms 再请求
     search() {
+      this.pageRequest.cancel()
       clearTimeout(this.searchTimer)
       this.searchTimer = setTimeout(() => this.loadUsers(1), 300)
     }
@@ -204,6 +209,8 @@ export default {
     this.loadUsers()
   },
   beforeUnmount() {
+    this.disposed = true
+    this.pageRequest.cancel()
     clearTimeout(this.searchTimer)
   },
   methods: {
@@ -211,10 +218,14 @@ export default {
       return dayjs(d).format('YYYY-MM-DD')
     },
     async loadUsers(page) {
+      if (this.disposed) return
+      clearTimeout(this.searchTimer)
+      const signal = this.pageRequest.begin()
       if (page) this.page = page
       this.loading = true
       try {
-        const res = await getAdminUsers({ page: this.page, pageSize: this.pageSize, search: this.search })
+        const res = await getAdminUsers({ page: this.page, pageSize: this.pageSize, search: this.search, signal })
+        if (signal.aborted) return
         if (res.data.code === 200) {
           this.users = res.data.data.list.map(u => ({
             ...u,
@@ -223,9 +234,9 @@ export default {
           this.total = res.data.data.total
         }
       } catch (err) {
-        this.toastError(err, '加载用户列表失败')
+        if (!signal.aborted) this.toastError(err, '加载用户列表失败')
       } finally {
-        this.loading = false
+        if (!signal.aborted) this.loading = false
       }
     },
     onPage(event) {
@@ -240,6 +251,7 @@ export default {
       this.createDialog = true
     },
     async handleCreate() {
+      if (this.createLoading) return
       const { username, password } = this.createForm
       if (!username || !password) {
         this.createError = '用户名和密码不能为空'
@@ -263,9 +275,12 @@ export default {
     },
     // ---------- 管理员开关 ----------
     async toggleAdmin(user, value) {
+      if (this.pending.has(user.id)) return
+      this.pending.add(user.id)
       try {
         await updateAdminUser(user.id, { is_admin: value })
         user.is_admin = value
+        if (!this.disposed) this.loadUsers()
         this.$toast.add({
           severity: 'success',
           summary: '更新成功',
@@ -274,6 +289,8 @@ export default {
         })
       } catch (err) {
         this.toastError(err, '更新失败')
+      } finally {
+        this.pending.delete(user.id)
       }
     },
     // ---------- 重置密码 ----------
@@ -284,6 +301,7 @@ export default {
       this.resetDialog = true
     },
     async handleReset() {
+      if (this.resetLoading || !this.resetTarget) return
       if (!this.resetPassword || this.resetPassword.length < 6) {
         this.resetError = '密码至少6个字符'
         return
@@ -308,6 +326,8 @@ export default {
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
         acceptProps: { label: '删除' },
         accept: async () => {
+          if (this.disposed || this.pending.has(user.id)) return
+          this.pending.add(user.id)
           try {
             await deleteAdminUser(user.id)
             this.$toast.add({ severity: 'success', summary: '删除成功', detail: `用户 ${user.username} 已删除`, life: 3000 })
@@ -316,6 +336,8 @@ export default {
             this.loadUsers()
           } catch (err) {
             this.toastError(err, '删除失败')
+          } finally {
+            this.pending.delete(user.id)
           }
         }
       })

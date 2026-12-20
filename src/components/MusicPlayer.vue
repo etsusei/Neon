@@ -27,7 +27,7 @@
           </div>
           <div class="musicplayer-middle" @click.stop>
             <player-controls
-              :is-playing="isTimerPlaying"
+              :is-playing="wantsPlay"
               :play-mode="playMode"
               :play-mode-title="playModeTitle"
               :bar-width="barWidth"
@@ -64,8 +64,9 @@
 <script>
 import { markRaw } from "vue";
 import { mapGetters } from "vuex";
-import { mapMutations } from "vuex";
-import { getSongUrl } from "../api/neteaseApi";
+import { latestRequest } from "../utils/latestRequest";
+import { isNeteaseLoggedIn } from "../utils/neteaseAuth";
+import { getSongUrl, getSongsDetailBatch } from "../api/neteaseApi";
 import { ElMessage } from "element-plus/es/components/message";
 import PlaylistPopup from "./PlaylistPopup.vue";
 import AddToPlaylistPopup from "./AddToPlaylistPopup.vue";
@@ -90,147 +91,263 @@ export default {
   data() {
     return {
       audio: null,
-      barWidth: "0%",
-      duration: "00:00",
-      currentTime: "00:00",
-      isTimerPlaying: false,
-      currentTrack: {},
-      currentTrackIndex: 0,
-      transitionName: null,
-      volumeWidth: "0%",
+      barWidth: '0%',
+      duration: '00:00',
+      currentTime: '00:00',
+      volumeWidth: '100%',
+      // 播放意图可在取链期间取消。Vuex 的 isPlaying 只由实际音频状态驱动。
+      wantsPlay: false,
+      loading: false,
+      trackRequest: latestRequest(),
+      trackSignal: null,
+      sourceRequestId: null,
+      playAttempt: 0,
+      skipTimer: null,
       skipFailedCount: 0,
+      autoAdvance: false,
       audioContext: null,
       audioSource: null,
       analyser: null,
       kickAnalyser: null,
-      // Audio visualization
+      spectrum: null,
       albumScale: 1.0,
       visualizationFrameId: null,
-      audioAnalyzer: new AudioIntensityAnalyzer(),
-      // markRaw：检测器每帧都在改内部数组，不需要响应式
+      audioAnalyzer: markRaw(new AudioIntensityAnalyzer()),
       kickDetector: markRaw(new KickDetector()),
       showPlaylist: false,
-      // 打开队列的按钮，供弹窗定位；markRaw 避免把 DOM 元素变成响应式代理
       playlistAnchor: null,
       showAddToPlaylist: false,
-      // iOS background playback support
       isIOS: false,
-      // 已为哪首歌预取过下一首的 URL（防止 timeupdate 里重复请求）
-      prefetchedForId: null
+      prefetchedForId: null,
+      mediaActions: []
     };
   },
   computed: {
-    ...mapGetters(["tracks", "trackChangeRequest"]),
+    ...mapGetters(['tracks', 'currentTrackIndex']),
+    playback() {
+      return this.$store.state.playback;
+    },
+    requestId() {
+      return this.playback.requestId;
+    },
+    currentTrack() {
+      return this.tracks[this.currentTrackIndex] || {};
+    },
     isPlayerExpanded() {
       return this.$store.state.isPlayerExpanded;
     },
-    requestedTrackIndex() {
-      return this.trackChangeRequest;
-    },
-    seekTime() {
-      return this.$store.state.playback.seekTime;
-    },
     playMode() {
-      return this.$store.state.playback.mode;
+      return this.playback.mode;
     },
     isSingleTrackPlayback() {
-      return this.$store.state.playback.isSingleTrack;
+      return this.playback.isSingleTrack;
     },
     shuffledIndices() {
-      return this.$store.state.playback.shuffledIndices;
+      return this.playback.shuffledIndices;
     },
     playModeTitle() {
-      const mode = ['sequence', 'shuffle', 'repeat-one'].includes(this.playMode) ? this.playMode : 'sequence';
-      return this.$t('player.mode.' + mode);
+      return this.$t('player.mode.' + this.playMode);
     }
   },
   watch: {
-    tracks: {
-      handler: function (newtrack, oldtrack) {
-        // Reload the active song when the playlist content changes.
-        // JSON comparison keeps this tied to actual content changes.
-        if (oldtrack && newtrack && JSON.stringify(newtrack) !== JSON.stringify(oldtrack)) {
-          // Wait for the store index update before jumping.
-          this.$nextTick(() => {
-            this.jumpToClick();
-          });
-        }
-      },
-      deep: true,
-      immediate: false
+    requestId() {
+      this.loadSelected();
     },
-    requestedTrackIndex: {
-      handler: function (newindex) {
-        if (newindex !== undefined && newindex !== null) {
-          if (this.isTimerPlaying == true) {
-            this.audio.pause();
-            this.isTimerPlaying = false;
-          }
-          this.jumpToClick();
-        }
-      },
-      deep: true,
-      immediate: true,
-    },
-    seekTime(time) {
-      if (time !== null && time !== undefined) {
+    'playback.seekTime'(time) {
+      if (time != null) {
         this.seekToTime(time);
-        // Reset seekTime after consuming it.
         this.$store.commit('SetPlaybackSeekTime', null);
       }
     },
-    // 路由跳转时收起移动端全屏播放器，避免遮挡新页面
+    'currentTrack.cover'() {
+      if (this.playback.isPlaying && this.hasCurrentSource()) this.updateMetadata();
+    },
     $route() {
-      if (this.isPlayerExpanded) {
-        this.$store.commit('SetIsPlayerExpanded', false);
-      }
+      if (this.isPlayerExpanded) this.collapsePlayer();
     }
   },
   methods: {
-    ...mapMutations({ setCurrentTrackIndex: "SetCurrentTrackIndex" }),
     openPlaylist(anchor) {
       this.playlistAnchor = anchor ? markRaw(anchor) : null;
       this.showPlaylist = true;
     },
+    openAddToPlaylist() {
+      if (!this.currentTrack.id) {
+        ElMessage.warning(this.$t('player.nothingPlaying'));
+        return;
+      }
+      this.showAddToPlaylist = true;
+    },
+    hasCurrentSource() {
+      return !!this.audio && this.sourceRequestId === this.requestId;
+    },
+    setActive(active) {
+      this.$store.commit('SetPlaybackActive', active);
+      if (active) this.startVisualization();
+      else this.stopVisualization();
+    },
+    updateMetadata() {
+      this.$store.commit('SetPlaybackCover', this.currentTrack.cover);
+      this.updateMediaSessionMetadata();
+    },
     play() {
-      if (this.audio.paused) {
-        this.audio.play();
-        this.isTimerPlaying = true;
-        this.$store.commit('SetPlaybackActive', true);
-        this.startVisualization();
-        if (this.audioContext && this.audioContext.state === "suspended") {
-          this.audioContext.resume();
-        }
-      } else {
-        this.audio.pause();
-        this.isTimerPlaying = false;
-        this.$store.commit('SetPlaybackActive', false);
-        this.stopVisualization();
+      if (this.wantsPlay) this.pause();
+      else this.resume();
+    },
+    pause() {
+      this.wantsPlay = false;
+      this.playAttempt++;
+      clearTimeout(this.skipTimer);
+      this.audio?.pause();
+      this.setActive(false);
+    },
+    async resume() {
+      if (!this.audio || !this.currentTrack.id) return;
+      this.wantsPlay = true;
+      if (this.loading) return;
+      if (!this.hasCurrentSource()) return this.loadSelected();
+      const attempt = ++this.playAttempt;
+      try {
+        if (this.audioContext?.state === 'suspended') this.audioContext.resume().catch(() => {});
+        await this.audio.play();
+      } catch (err) {
+        if (attempt !== this.playAttempt || !this.hasCurrentSource() || !this.wantsPlay) return;
+        // 被用户或浏览器中断时不要跳到下一首。
+        if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
+          this.pause();
+          if (err.name === 'NotAllowedError') ElMessage.warning(this.$t('player.tapToPlay'));
+        } else this.failTrack(this.$t('player.playFailed'));
       }
     },
+    async loadSelected() {
+      const track = this.currentTrack;
+      if (!this.audio || !track.id) return;
+      const signal = this.trackRequest.begin();
+      this.trackSignal = signal;
+      const id = this.requestId;
+      this.sourceRequestId = null;
+      if (!this.autoAdvance) this.skipFailedCount = 0;
+      this.autoAdvance = false;
+      this.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.barWidth = '0%';
+      this.currentTime = this.duration = '00:00';
+      this.$store.commit('SetPlaybackTime', 0);
+      this.showAddToPlaylist = false;
+      this.wantsPlay = true;
+      this.loading = true;
+      this.prefetchedForId = null;
+      if (this.playMode === 'shuffle' && this.shuffledIndices.length !== this.tracks.length) {
+        this.generateShuffledIndices();
+      }
+      if (this.audioContext?.state === 'suspended') this.audioContext.resume().catch(() => {});
+      if (track.pending) {
+        // 只补当前位置附近的详情，不阻塞取链或等整张歌单加载。
+        const missing = this.tracks.slice(this.currentTrackIndex, this.currentTrackIndex + 25)
+          .filter(t => t.pending).map(t => t.id);
+        getSongsDetailBatch(missing, signal).then(songs => {
+          if (!signal.aborted && id === this.requestId) this.$store.commit('MergeQueueTracks', songs);
+        });
+      }
+      try {
+        const { data } = await getSongUrl(track.id, signal);
+        if (signal.aborted || id !== this.requestId) return;
+        this.loading = false;
+        if (!data?.url) {
+          if (this.wantsPlay) this.failTrack(data?.msg || this.$t('player.noUrl'), !data?.networkError);
+          return;
+        }
+        this.sourceRequestId = id;
+        this.audio.src = data.url;
+        if (this.wantsPlay) {
+          if (data.playInfo?.trial) ElMessage.warning(this.$t('player.trial'));
+          await this.resume();
+        }
+      } catch {
+        if (signal.aborted || id !== this.requestId) return;
+        this.loading = false;
+        if (this.wantsPlay) this.failTrack(this.$t('common.networkError'), false);
+      }
+    },
+    failTrack(message, skip = true) {
+      const id = this.requestId;
+      const shouldSkip = skip && this.wantsPlay && !this.isSingleTrackPlayback;
+      this.sourceRequestId = null;
+      this.pause();
+      ElMessage.error(message);
+      if (!shouldSkip || ++this.skipFailedCount >= this.tracks.length) {
+        if (shouldSkip && this.tracks.length > 1) ElMessage.error(this.$t('player.allFailed'));
+        this.skipFailedCount = 0;
+        return;
+      }
+      this.wantsPlay = true;
+      this.skipTimer = setTimeout(() => {
+        if (this.audio && this.wantsPlay && id === this.requestId) {
+          this.autoAdvance = true;
+          this.nextTrack();
+        }
+      }, 500);
+    },
+    onEnded() {
+      if (!this.hasCurrentSource() || !this.audio.ended) return;
+      this.setActive(false);
+      if (this.isSingleTrackPlayback) {
+        this.wantsPlay = false;
+      } else if (this.playMode === 'repeat-one' || this.tracks.length === 1) {
+        this.audio.currentTime = 0;
+        this.resume();
+      } else this.nextTrack();
+    },
+    prevTrack() {
+      this.moveTrack(-1);
+    },
+    nextTrack() {
+      this.moveTrack(1);
+    },
+    moveTrack(direction) {
+      const length = this.tracks.length;
+      if (!length) return;
+      const current = this.currentTrackIndex ?? 0;
+      let index = (current + direction + length) % length;
+      if (this.playMode === 'shuffle') {
+        if (this.shuffledIndices.length !== length || !this.shuffledIndices.includes(current)) {
+          this.generateShuffledIndices();
+        }
+        const position = this.shuffledIndices.indexOf(current);
+        if (direction > 0 && position === length - 1 && length > 1) {
+          this.generateShuffledIndices();
+          index = this.shuffledIndices[1];
+        } else index = this.shuffledIndices[(position + direction + length) % length];
+      }
+      if (this.tracks[index]) this.$store.commit('RequestTrackPlayback', index);
+    },
+    togglePlayMode() {
+      const modes = ['sequence', 'shuffle', 'repeat-one'];
+      const mode = modes[(modes.indexOf(this.playMode) + 1) % modes.length];
+      this.$store.commit('SetPlaybackMode', mode);
+      if (mode === 'shuffle') this.generateShuffledIndices();
+    },
+    generateShuffledIndices() {
+      // 以已选曲目为起点，让每一轮都覆盖队列里的其余歌曲。
+      const current = this.currentTrackIndex ?? 0;
+      const rest = this.tracks.map((_, i) => i).filter(i => i !== current);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      this.$store.commit('SetShuffledPlaybackOrder', this.tracks.length ? [current, ...rest] : []);
+    },
     generateTime() {
-      let width = (100 / this.audio.duration) * this.audio.currentTime;
-      this.barWidth = width + "%";
-      let durmin = Math.floor(this.audio.duration / 60);
-      let dursec = Math.floor(this.audio.duration - durmin * 60);
-      let curmin = Math.floor(this.audio.currentTime / 60);
-      let cursec = Math.floor(this.audio.currentTime - curmin * 60);
-      if (durmin < 10) {
-        durmin = "0" + durmin;
-      }
-      if (dursec < 10) {
-        dursec = "0" + dursec;
-      }
-      if (curmin < 10) {
-        curmin = "0" + curmin;
-      }
-      if (cursec < 10) {
-        cursec = "0" + cursec;
-      }
-      this.duration = durmin + ":" + dursec;
-      this.currentTime = curmin + ":" + cursec;
-      // Sync current time to the store for lyrics.
-      this.$store.commit('SetPlaybackTime', this.audio.currentTime);
+      if (!this.hasCurrentSource()) return;
+      const { duration, currentTime } = this.audio;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      const format = seconds => [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+        .map(value => String(value).padStart(2, '0')).join(':');
+      this.barWidth = (100 * currentTime / duration) + '%';
+      this.duration = format(duration);
+      this.currentTime = format(currentTime);
+      this.$store.commit('SetPlaybackTime', currentTime);
       this.prefetchNextUrl();
     },
     // 快放完时预取下一首的播放 URL：请求会命中/预热后端 /api/music/url 缓存，
@@ -242,8 +359,11 @@ export default {
       if (!(remaining > 0) || remaining > 30) return;
       const curId = this.currentTrack && this.currentTrack.id;
       if (!curId || this.prefetchedForId === curId) return;
+      // 个人账号的播放地址不进共享缓存，不发无效的预热请求。
+      if (isNeteaseLoggedIn()) return;
       let nextIndex;
-      if (this.playMode === 'shuffle' && this.shuffledIndices && this.shuffledIndices.length === this.tracks.length) {
+      if (this.playMode === 'shuffle') {
+        if (this.shuffledIndices.length !== this.tracks.length) return;
         const pos = this.shuffledIndices.indexOf(this.currentTrackIndex);
         // 洗牌序列播到最后一首时会重新洗牌，下一首不可预知，放弃预取
         if (pos === -1 || pos >= this.shuffledIndices.length - 1) return;
@@ -254,318 +374,67 @@ export default {
       const next = this.tracks[nextIndex];
       if (!next || !next.id) return;
       this.prefetchedForId = curId;
-      getSongUrl(next.id).catch(() => {});
+      getSongUrl(next.id, this.trackSignal).catch(() => {});
     },
     seekToPercentage(percentage) {
-      if (!this.audio || !Number.isFinite(this.audio.duration) || this.audio.duration <= 0) return;
-      const wasPlaying = this.isTimerPlaying && !this.audio.paused;
-      let maxduration = this.audio.duration;
-      if (percentage > 100) {
-        percentage = 100;
-      }
-      if (percentage < 0) {
-        percentage = 0;
-      }
-      this.barWidth = percentage + "%";
-      this.audio.currentTime = (maxduration * percentage) / 100;
+      if (!this.hasCurrentSource() || !Number.isFinite(this.audio.duration) || !Number.isFinite(percentage)) return;
+      this.audio.currentTime = this.audio.duration * Math.min(100, Math.max(0, percentage)) / 100;
       this.generateTime();
-      if (wasPlaying) {
-        this.audio.play().catch(() => {
-          this.isTimerPlaying = false;
-          this.$store.commit('SetPlaybackActive', false);
-        });
-      }
     },
-    generateVolume() {
-      // Convert audio volume back to slider percentage (inverse of logarithmic curve)
-      // audio.volume = (percentage/100)^2, so percentage = sqrt(audio.volume) * 100
-      let width = Math.sqrt(this.audio.volume) * 100;
-      this.volumeWidth = width + "%";
+    seekToTime(time) {
+      if (!this.hasCurrentSource() || !Number.isFinite(time)) return;
+      this.audio.currentTime = Math.max(0, time);
+      if (!this.wantsPlay) this.resume();
     },
-    setVolumePercentage(percentage) {
-      if (percentage > 100) {
-        percentage = 100;
-      }
-      if (percentage < 0) {
-        percentage = 0;
-      }
-      this.volumeWidth = percentage + "%";
-      // Logarithmic curve for natural audio perception
-      // Squaring the percentage gives a more natural feel
+    setVolumePercentage(value) {
+      if (!Number.isFinite(value)) return;
+      const percentage = Math.min(100, Math.max(0, value));
+      this.volumeWidth = percentage + '%';
       this.audio.volume = Math.pow(percentage / 100, 2);
-      // Persist to localStorage
-      localStorage.setItem('neon_volume', percentage.toString());
-    },
-    jumpToClick() {
-      this.currentTrackIndex = this.requestedTrackIndex;
-      this.currentTrack = this.tracks[this.currentTrackIndex];
-      this.setCurrentTrackIndex(this.currentTrackIndex);
-      this.isTimerPlaying = true;
-      this.refreshPlayer();
-    },
-    prevTrack() {
-      this.transitionName = "scale-in";
-      this.isShowCover = false;
-      
-      if (this.playMode === 'shuffle' && this.shuffledIndices.length > 0) {
-        // Shuffle mode: move to the previous item in the shuffled order.
-        const shufflePos = this.shuffledIndices.indexOf(this.currentTrackIndex);
-        if (shufflePos > 0) {
-          this.currentTrackIndex = this.shuffledIndices[shufflePos - 1];
-        } else {
-          this.currentTrackIndex = this.shuffledIndices[this.shuffledIndices.length - 1];
-        }
-      } else {
-        // Sequence or repeat-one mode: move to the previous track normally.
-        if (this.currentTrackIndex > 0) {
-          this.currentTrackIndex--;
-        } else {
-          this.currentTrackIndex = this.tracks.length - 1;
-        }
-      }
-      
-      this.currentTrack = this.tracks[this.currentTrackIndex];
-      this.setCurrentTrackIndex(this.currentTrackIndex);
-    },
-    nextTrack() {
-      this.transitionName = "sacle-out";
-      this.isShowCover = false;
-      
-      if (this.playMode === 'shuffle') {
-        // Shuffle mode.
-        // Regenerate the order if it is missing or stale.
-        if (!this.shuffledIndices || this.shuffledIndices.length === 0 || 
-            this.shuffledIndices.length !== this.tracks.length) {
-          this.generateShuffledIndices();
-        }
-        
-        const shufflePos = this.shuffledIndices.indexOf(this.currentTrackIndex);
-        
-        if (shufflePos === -1) {
-          // Current index is not in the shuffled list; start from the top.
-          this.currentTrackIndex = this.shuffledIndices[0];
-        } else if (shufflePos < this.shuffledIndices.length - 1) {
-          // Continue through the shuffled list.
-          this.currentTrackIndex = this.shuffledIndices[shufflePos + 1];
-        } else {
-          // Re-shuffle after reaching the end.
-          this.generateShuffledIndices();
-          this.currentTrackIndex = this.shuffledIndices[0];
-        }
-      } else {
-        // Sequence or repeat-one mode: move to the next track normally.
-        if (this.currentTrackIndex < this.tracks.length - 1) {
-          this.currentTrackIndex++;
-        } else {
-          this.currentTrackIndex = 0;
-        }
-      }
-      
-      this.currentTrack = this.tracks[this.currentTrackIndex];
-      this.setCurrentTrackIndex(this.currentTrackIndex);
-    },
-
-    handlePlayerLogic() {
-      this.barWidth = "0%";
-      this.audio.currentTime = 0;
-      this.audio.pause();
-      
-      if (!this.currentTrack.id || this.currentTrack.id === 0) return;
-
-      getSongUrl(this.currentTrack.id).then((res) => {
-        if (res.data && res.data.url) {
-          // 网易云登录的非会员播 VIP 歌时拿到的是试听片段，如实提示
-          if (res.data.playInfo && res.data.playInfo.trial) {
-            ElMessage.warning(this.$t('player.trial'));
-          }
-          this.audio.src = res.data.url;
-          this.skipFailedCount = 0;
-          
-          // Add event listener to set isPlaying and update cover when audio actually starts
-          this.audio.addEventListener('playing', () => {
-            this.$store.commit('SetPlaybackActive', true);
-            // Update cover only when audio actually starts playing
-            this.$store.commit('SetPlaybackCover', this.currentTrack.cover);
-            // Start visualization
-            this.startVisualization();
-            // Update lock screen metadata.
-            this.updateMediaSessionMetadata();
-          }, { once: true });
-          
-          setTimeout(() => {
-            if (this.isTimerPlaying) {
-              if (this.audioContext && this.audioContext.state === "suspended") {
-                this.audioContext.resume();
-              }
-              
-              this.audio.play().catch(e => {
-                console.error("Playback failed:", e);
-                this.isTimerPlaying = false;
-              });
-            } else {
-              this.audio.pause();
-            }
-          }, 300);
-        } else {
-           console.error("Invalid API response structure:", res.data);
-           ElMessage.error(res.data.msg || this.$t('player.playFailed'));
-           this.isTimerPlaying = false;
-           this.autoSkipFailed();
-        }
-      }).catch(err => {
-         console.error(err);
-         ElMessage.error(this.$t('common.networkError'));
-         this.isTimerPlaying = false;
-         this.autoSkipFailed();
-      });
-    },
-    autoSkipFailed() {
-      this.skipFailedCount++;
-      if (this.skipFailedCount < this.tracks.length) {
-        this.isTimerPlaying = true;
-        setTimeout(() => {
-          this.nextTrack();
-        }, 500);
-      } else {
-        console.error("All tracks failed to load");
-        ElMessage.error(this.$t('player.allFailed'));
-        this.skipFailedCount = 0;
-      }
-    },
-    // Playback mode switching.
-    togglePlayMode() {
-      const modes = ['sequence', 'shuffle', 'repeat-one'];
-      const currentIndex = modes.indexOf(this.playMode);
-      const nextMode = modes[(currentIndex + 1) % modes.length];
-      this.$store.commit('SetPlaybackMode', nextMode);
-      
-      // Generate a fresh shuffled order when entering shuffle mode.
-      if (nextMode === 'shuffle') {
-        this.generateShuffledIndices();
-      }
-      // 不再弹提示：按钮图标本身就显示当前模式，连点时提示会叠成一列
-    },
-    // Generate shuffled playback order.
-    generateShuffledIndices() {
-      const indices = Array.from({ length: this.tracks.length }, (_, i) => i);
-      // Fisher-Yates shuffle.
-      for (let i = indices.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [indices[i], indices[j]] = [indices[j], indices[i]];
-      }
-      this.$store.commit('SetShuffledPlaybackOrder', indices);
-    },
-    openAddToPlaylist() {
-      if (!this.currentTrack || !this.currentTrack.id) {
-        ElMessage.warning(this.$t('player.nothingPlaying'));
-        return;
-      }
-      this.showAddToPlaylist = true;
-    },
-    refreshPlayer() {
-      this.handlePlayerLogic();
-    },
-    resetPlayer() {
-      this.handlePlayerLogic();
+      localStorage.setItem('neon_volume', String(percentage));
     },
     initialPlayer() {
-      let vm = this;
-      this.currentTrack = this.tracks[0];
-      this.audio = new Audio();
-      this.audio.crossOrigin = "anonymous";
-      
-      if (this.currentTrack.id && this.currentTrack.id !== 0) {
-        getSongUrl(this.currentTrack.id).then((res) => {
-          if (res.data && res.data.url) {
-            this.audio.src = res.data.url;
-            this.audio.load();
-          } else {
-            console.error("Invalid API response structure:", res.data);
-            ElMessage.error(res.data.msg || this.$t('player.playFailed'));
-          }
-        }).catch(err => {
-          console.error("API Error:", err);
-          ElMessage.error(this.$t('common.networkError'));
-        });
-      }
-
-      this.audio.ontimeupdate = function () {
-        vm.generateTime();
+      const audio = this.audio = markRaw(new Audio());
+      audio.crossOrigin = 'anonymous';
+      audio.ontimeupdate = audio.onloadedmetadata = this.generateTime;
+      audio.onended = this.onEnded;
+      audio.onplaying = () => {
+        if (!this.hasCurrentSource() || !this.wantsPlay || audio.paused) return;
+        this.skipFailedCount = 0;
+        this.setActive(true);
+        this.updateMetadata();
       };
-      this.audio.onloadedmetadata = function () {
-        vm.generateTime();
+      audio.onpause = () => {
+        if (!this.hasCurrentSource() || !audio.paused || audio.ended || audio.error) return;
+        this.wantsPlay = false;
+        this.setActive(false);
       };
-      this.audio.onended = function () {
-        // Single-play mode for search results stops at the end.
-        if (vm.isSingleTrackPlayback) {
-          vm.isTimerPlaying = false;
-          vm.$store.commit('SetPlaybackActive', false);
-          vm.stopVisualization();
-          return;
-        }
-        
-        // Repeat-one mode: replay the current track.
-        if (vm.playMode === 'repeat-one') {
-          vm.audio.currentTime = 0;
-          vm.audio.play().then(() => {
-            vm.isTimerPlaying = true;
-            vm.$store.commit('SetPlaybackActive', true);
-          }).catch(err => {
-            console.error('[MusicPlayer] Single repeat play failed:', err);
-          });
-          return;
-        }
-        
-        // With one track, loop it regardless of sequence or shuffle mode.
-        if (vm.tracks.length === 1) {
-          vm.audio.currentTime = 0;
-          vm.audio.play().then(() => {
-            vm.isTimerPlaying = true;
-            vm.$store.commit('SetPlaybackActive', true);
-          }).catch(err => {
-            console.error('[MusicPlayer] Single track loop play failed:', err);
-          });
-          return;
-        }
-        
-        // Sequence or shuffle mode: advance to the next track.
-        vm.nextTrack();
-        vm.isTimerPlaying = true;
+      audio.onerror = () => {
+        if (this.hasCurrentSource() && audio.error) this.failTrack(this.$t('player.playFailed'));
       };
-      
-      // Add event listener to set isPlaying and update cover when audio starts playing
-      this.audio.addEventListener('playing', () => {
-        this.$store.commit('SetPlaybackActive', true);
-        // Update cover when initial audio starts playing
-        this.$store.commit('SetPlaybackCover', this.currentTrack.cover);
-        // Start visualization
-        this.startVisualization();
-      });
-      
-      this.audio.load();
-      
-      // Load saved volume from localStorage
-      const savedVolume = localStorage.getItem('neon_volume');
-      if (savedVolume !== null) {
-        const percentage = parseFloat(savedVolume);
-        this.volumeWidth = percentage + "%";
-        this.audio.volume = Math.pow(percentage / 100, 2);
-      }
-
+      const volume = parseFloat(localStorage.getItem('neon_volume'));
+      if (Number.isFinite(volume)) this.setVolumePercentage(volume);
       // Detect iOS/iPadOS. iPadOS 13+ Safari can report itself as Mac,
       // so touch capability is included in the check.
       const isIPhone = /iPhone|iPod/.test(navigator.userAgent);
-      const isIPad = /iPad/.test(navigator.userAgent) || 
+      const isIPad = /iPad/.test(navigator.userAgent) ||
                      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       this.isIOS = isIPhone || isIPad;
-      
+
       // Avoid AudioContext on iOS so background playback is not interrupted.
       // createMediaElementSource binds the audio element to the context, which
       // can be suspended when Safari moves to the background.
-      if (!this.audioContext && !this.isIOS) {
-        this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (!this.isIOS && (window.AudioContext || window.webkitAudioContext)) {
+        try {
+          this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        } catch {
+          // 音频上下文不可用时，仍可通过原生音频播放。
+          this.setupMediaSession();
+          return;
+        }
         this.analyser = this.audioContext.createAnalyser();
-        this.analyser.fftSize = 1024; // Set FFT size for frequency analysis (higher resolution for precise 120-250Hz range)
+        this.analyser.fftSize = 1024;
+        this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
         this.audioSource = this.audioContext.createMediaElementSource(this.audio);
         this.audioSource.connect(this.analyser);
         this.analyser.connect(this.audioContext.destination);
@@ -575,41 +444,36 @@ export default {
         this.kickAnalyser.smoothingTimeConstant = 0;
         this.audioSource.connect(this.kickAnalyser);
       }
-      
-      // Initialize Media Session API.
       this.setupMediaSession();
-      this.updateMediaSessionMetadata();
     },
-    
     // Audio Visualization Methods
     analyzeAudio() {
       if (!this.analyser) return;
-      
-      const bufferLength = this.analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
-      this.analyser.getByteFrequencyData(dataArray);
-      
-      const outputIntensity = this.audioAnalyzer.analyzeFrequencyData(dataArray);
+
+      this.analyser.getByteFrequencyData(this.spectrum);
+      const outputIntensity = this.audioAnalyzer.analyzeFrequencyData(this.spectrum);
       this.kickDetector.update(this.kickAnalyser, this.audioContext.sampleRate);
-      
+
       // Update album scale
       const minScale = 1.0;
       const maxScale = 1.2;
       this.albumScale = minScale + outputIntensity * (maxScale - minScale);
-      
+
       // Update audio intensity in Vuex
-      this.$store.commit('SetAudioIntensity', outputIntensity);
-      
+      if (this.$store.state.audioIntensity !== outputIntensity) {
+        this.$store.commit('SetAudioIntensity', outputIntensity);
+      }
+
       // Continue animation loop
       this.visualizationFrameId = requestAnimationFrame(this.analyzeAudio);
     },
-    
+
     startVisualization() {
       if (!this.visualizationFrameId && this.analyser) {
         this.analyzeAudio();
       }
     },
-    
+
     stopVisualization() {
       if (this.visualizationFrameId) {
         cancelAnimationFrame(this.visualizationFrameId);
@@ -623,7 +487,7 @@ export default {
         resetAudioPulse();
       }
     },
-    
+
     toggleImmersiveMode() {
       // 移动端点击封面交给 togglePlayer 冒泡处理（展开/收起全屏播放器）
       if (window.innerWidth <= 520) return;
@@ -638,52 +502,26 @@ export default {
     collapsePlayer() {
       this.$store.commit('SetIsPlayerExpanded', false);
     },
-    
-    // Media Session API for lock-screen controls and metadata.
+
     setupMediaSession() {
-      if ('mediaSession' in navigator) {
-        // Register transport controls.
-        navigator.mediaSession.setActionHandler('play', () => {
-          this.audio.play();
-          this.isTimerPlaying = true;
-          this.$store.commit('SetPlaybackActive', true);
-          this.startVisualization();
-        });
-        
-        navigator.mediaSession.setActionHandler('pause', () => {
-          this.audio.pause();
-          this.isTimerPlaying = false;
-          this.$store.commit('SetPlaybackActive', false);
-          this.stopVisualization();
-        });
-        
-        navigator.mediaSession.setActionHandler('previoustrack', () => {
-          this.prevTrack();
-        });
-        
-        navigator.mediaSession.setActionHandler('nexttrack', () => {
-          this.nextTrack();
-        });
-        
-        // On iOS/iPadOS Safari, seek actions can replace previous/next track
-        // buttons in system UI, so only register seek actions elsewhere.
-        if (!this.isIOS) {
-          navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-            const skipTime = details.seekOffset || 10;
-            this.audio.currentTime = Math.max(this.audio.currentTime - skipTime, 0);
-          });
-          
-          navigator.mediaSession.setActionHandler('seekforward', (details) => {
-            const skipTime = details.seekOffset || 10;
-            this.audio.currentTime = Math.min(this.audio.currentTime + skipTime, this.audio.duration || 0);
-          });
-        }
-        
+      const media = navigator.mediaSession;
+      if (!media) return;
+      const actions = {
+        play: this.resume, pause: this.pause, previoustrack: this.prevTrack, nexttrack: this.nextTrack
+      };
+      if (!this.isIOS) {
+        actions.seekbackward = ({ seekOffset = 10 }) => this.seekToTime(this.audio.currentTime - seekOffset);
+        actions.seekforward = ({ seekOffset = 10 }) => this.seekToTime(Math.min(this.audio.currentTime + seekOffset, this.audio.duration || 0));
+      }
+      for (const [action, handler] of Object.entries(actions)) {
+        try {
+          media.setActionHandler(action, handler);
+          this.mediaActions.push(action);
+        } catch { /* 部分浏览器只支持部分系统控制键 */ }
       }
     },
-    
     updateMediaSessionMetadata() {
-      if ('mediaSession' in navigator && this.currentTrack) {
+      if (navigator.mediaSession && window.MediaMetadata && this.currentTrack.id) {
         navigator.mediaSession.metadata = new window.MediaMetadata({
           title: this.currentTrack.name || 'Unknown',
           artist: this.currentTrack.artist || 'Unknown Artist',
@@ -696,28 +534,33 @@ export default {
           ] : []
         });
       }
-    },
-    seekToTime(time) {
-      if (this.audio && !isNaN(time)) {
-        this.audio.currentTime = time;
-        if (!this.isTimerPlaying) {
-          this.audio.play();
-          this.isTimerPlaying = true;
-          this.$store.commit('SetPlaybackActive', true);
-          this.startVisualization();
-        }
-      }
     }
   },
   created() {
     this.initialPlayer();
+    if (this.currentTrack.id) this.loadSelected();
   },
   beforeUnmount() {
-    // Clean up visualization
-    this.stopVisualization();
+    this.trackRequest.cancel();
+    this.sourceRequestId = null;
+    this.pause();
+    const audio = this.audio;
+    if (audio) {
+      audio.ontimeupdate = audio.onloadedmetadata = audio.onended = null;
+      audio.onplaying = audio.onpause = audio.onerror = null;
+      audio.removeAttribute('src');
+      audio.load();
+      this.audio = null;
+    }
+    for (const node of [this.audioSource, this.analyser, this.kickAnalyser]) node?.disconnect();
+    this.audioContext?.close().catch(() => {});
+    if (navigator.mediaSession) {
+      for (const action of this.mediaActions) navigator.mediaSession.setActionHandler(action, null);
+      navigator.mediaSession.metadata = null;
+    }
+    this.$store.commit('ResetPlayback');
   }
 };
-
 </script>
 
 <style lang="scss">

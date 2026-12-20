@@ -71,6 +71,7 @@ import Button from 'primevue/button'
 import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 import Tooltip from 'primevue/tooltip'
+import { clearLocalSession } from '../../utils/localAuth'
 import { clearNeteaseLogin } from '../../utils/neteaseAuth'
 
 const DARK_KEY = 'admin_dark_mode'
@@ -128,8 +129,7 @@ export default {
       document.documentElement.classList.toggle('admin-dark', this.isDark)
     },
     logout() {
-      localStorage.removeItem('auth_token')
-      localStorage.removeItem('user_info')
+      clearLocalSession()
       // 与前台设置页的退出一致：同时清掉网易云登录态，避免共享设备上残留
       clearNeteaseLogin()
       this.$router.push('/login')

@@ -2,16 +2,33 @@ import * as types from './mutation-types';
 import { thumb } from '../utils/imgThumb';
 
 function requestTrackPlayback(state, trackIndex) {
-    // Force watchers to run even when the same index is selected again.
-    state.playback.requestedTrackIndex = null;
-    setTimeout(() => {
-        state.playback.requestedTrackIndex = trackIndex;
-    }, 0);
-}
-
-function setCurrentTrackIndex(state, trackIndex) {
+    if (!Number.isInteger(trackIndex) || !state.tracks[trackIndex]) return;
     state.playback.requestedTrackIndex = trackIndex;
     state.playback.currentTrackIndex = trackIndex;
+    state.playback.seekTime = null;
+    // 同一首重播也会更新请求序号，不用定时器在 mutation 外写状态。
+    state.playback.requestId++;
+}
+
+function queueTrack(song) {
+    const album = song.al || song.album || {};
+    const artist = song.ar?.[0] || song.artists?.[0];
+    return {
+        id: song.id,
+        name: song.name || String(song.id),
+        artist: artist?.name || '',
+        album: album.name || '',
+        cover: thumb(album.picUrl || album.img1v1Url || '', 400),
+        pending: !!song.pending
+    };
+}
+
+function replaceQueue(state, songs) {
+    state.tracks = songs.filter(Boolean).map(queueTrack);
+    state.playback.shuffledIndices = [];
+    state.playback.currentTrackIndex = null;
+    state.playback.requestedTrackIndex = undefined;
+    state.playback.currentTime = 0;
 }
 
 function setPlaybackActive(state, isPlaying) {
@@ -43,33 +60,28 @@ function setShuffledPlaybackOrder(state, indices) {
 }
 
 const mutations = {
-    [types.PushTracks](state, songs) {
-        state.tracks.splice(0, state.tracks.length);
-        for (var i = 0; i < songs.length; i++) {
-            state.tracks.push({
-                id: songs[i].id,
-                name: songs[i].name,
-                artist: songs[i].ar[0].name,
-                album: songs[i].al.name,
-                cover: thumb(songs[i].al.picUrl, 400)
-            })
+    [types.PushTracks]: replaceQueue,
+    [types.PushSearchTracks]: replaceQueue,
+    [types.MergeQueueTracks](state, songs) {
+        if (!songs.length) return;
+        const byId = new Map(songs.map(s => [String(s.id), s]));
+        for (const track of state.tracks) {
+            const song = byId.get(String(track.id));
+            if (track.pending && song) Object.assign(track, queueTrack(song));
         }
     },
-    [types.PushSearchTracks](state, songs) {
-        state.tracks.splice(0, state.tracks.length);
-        for (var i = 0; i < songs.length; i++) {
-            state.tracks.push({
-                id: songs[i].id,
-                name: songs[i].name,
-                artist: songs[i].artists[0].name,
-                album: songs[i].album.name,
-                cover: thumb(songs[i].album.img1v1Url || songs[i].album.picUrl || "", 400)
-            })
-        }
+    [types.ResetPlayback](state) {
+        replaceQueue(state, []);
+        Object.assign(state.playback, {
+            isPlaying: false, isSingleTrack: false, seekTime: null, coverImage: ''
+        });
+        state.isPlayerExpanded = false;
+        state.isImmersiveMode = false;
+        state.audioIntensity = 0;
     },
 
     [types.RequestTrackPlayback]: requestTrackPlayback,
-    [types.SetCurrentTrackIndex]: setCurrentTrackIndex,
+    [types.SetCurrentTrackIndex]: requestTrackPlayback,
     [types.SetPlaybackActive]: setPlaybackActive,
     [types.SetPlaybackCover]: setPlaybackCover,
     [types.SetPlaybackTime]: setPlaybackTime,
@@ -103,7 +115,7 @@ const mutations = {
 
     // Legacy aliases.
     [types.GetIndex]: requestTrackPlayback,
-    [types.PushIndex]: setCurrentTrackIndex,
+    [types.PushIndex]: requestTrackPlayback,
     [types.SetIsPlaying]: setPlaybackActive,
     [types.SetCurrentTrackCover]: setPlaybackCover,
     [types.SetCurrentTime]: setPlaybackTime,

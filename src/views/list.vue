@@ -1,7 +1,7 @@
 <template>
   <div class="album-wrapper">
     <detail-hero
-      :loading="!listName"
+      :loading="!listName && !error"
       :cover="imgCover"
       :title="listName"
       :owner-name="creatorName"
@@ -9,10 +9,11 @@
       :description="detail"
     />
     <div class="list-section">
-      <list-row :tracks="songlist" :editable="canEdit" :skeleton="songlist.length || noMore ? 0 : skeletonRows" @remove-track="removeTrack"/>
+      <list-row :tracks="songlist" :track-ids="songs" :editable="canEdit && !removing" :skeleton="songlist.length || noMore || error ? 0 : skeletonRows" @remove-track="removeTrack"/>
       <!-- 懒加载哨兵：滚动接近底部时触发加载下一批 -->
       <div ref="sentinel" class="load-sentinel">
-        <span v-if="loading">{{ $t('common.loading') }}</span>
+        <button v-if="error" class="neon-btn neon-btn--secondary" @click="retry">{{ $t('common.retry') }}</button>
+        <span v-else-if="loading">{{ $t('common.loading') }}</span>
         <span v-else-if="noMore && songlist && songlist.length">{{ $t('common.allLoaded') }}</span>
       </div>
     </div>
@@ -22,7 +23,8 @@
 <script>
 import listRow from "../components/listRow.vue";
 import DetailHero from "../components/DetailHero.vue";
-import { getPlayListInfo, getSongsDetailChunk, mergePrivileges } from "../api/neteaseApi";
+import { latestRequest } from '../utils/latestRequest';
+import { getPlayListInfo, getSongsDetailChunk, orderSongs } from "../api/neteaseApi";
 import { removeTracksFromNeteasePlaylist } from "../api/neteaseUserApi";
 import { isNeteaseLoggedIn, getNeteaseProfile } from "../utils/neteaseAuth";
 import { thumb } from "../utils/imgThumb";
@@ -51,6 +53,10 @@ export default {
       loading: false,
       noMore: false,
       observer: null,
+      request: latestRequest(),
+      signal: null,
+      error: false,
+      removing: false,
       creatorId: null,    // 歌单创建者，用于判断是否可编辑
     };
   },
@@ -68,28 +74,41 @@ export default {
     },
   },
   methods: {
-    getPlayList() {
-      getPlayListInfo(this.listId).then((result) => {
-        if (result.data.code == "200") {
-          this.creatorImg = thumb(result.data.playlist.creator.avatarUrl, 100);
-          this.creatorName = result.data.playlist.creator.nickname;
-          this.creatorId = result.data.playlist.creator.userId;
-          this.listName = result.data.playlist.name;
-          this.detail = result.data.playlist.description;
-          this.songs = result.data.playlist.trackIds || [];
-          this.imgCover = thumb(result.data.playlist.coverImgUrl, 500);
-          // 重置加载状态，先拉第一批
-          this.songlist = [];
-          this.loadedCount = 0;
-          this.noMore = this.songs.length === 0;
-          this.loadNextBatch();
-        }
-      }).catch((e) => {
-        console.error("[list] 歌单信息加载失败:", e);
-      });
+    async getPlayList() {
+      const id = this.listId;
+      const signal = this.signal = this.request.begin();
+      this.songs = null;
+      this.creatorId = null;
+      this.songlist = [];
+      this.listName = this.imgCover = this.creatorImg = this.creatorName = this.detail = '';
+      this.loadedCount = 0;
+      this.noMore = this.error = this.loading = this.removing = false;
+      try {
+        const { data } = await getPlayListInfo(id, signal);
+        if (signal.aborted) return;
+        const playlist = data.playlist;
+        if (Number(data.code) !== 200 || !playlist) throw new Error('Missing playlist');
+        this.creatorImg = thumb(playlist.creator?.avatarUrl, 100);
+        this.creatorName = playlist.creator?.nickname || '';
+        this.creatorId = playlist.creator?.userId;
+        this.listName = playlist.name;
+        this.detail = playlist.description || '';
+        this.songs = playlist.trackIds || [];
+        this.imgCover = thumb(playlist.coverImgUrl, 500);
+        this.noMore = this.songs.length === 0;
+        await this.loadNextBatch();
+      } catch {
+        if (!signal.aborted) this.error = true;
+      }
     },
-    // 从自己的网易云歌单里删除歌曲（确认弹窗风格与本地歌单一致）
+    retry() {
+      this.error = false;
+      return this.songs ? this.loadNextBatch() : this.getPlayList();
+    },
     async removeTrack(track) {
+      if (!this.canEdit || this.removing) return;
+      const { signal, listId } = this;
+      this.removing = true;
       try {
         await ElMessageBox.confirm(this.$t('list.removeConfirm', { name: track.name }), this.$t('list.removeTitle'), {
           confirmButtonText: this.$t('list.removeOk'),
@@ -99,7 +118,9 @@ export default {
           lockScroll: false,
         });
 
-        const res = await removeTracksFromNeteasePlaylist(this.listId, track.id);
+        if (signal.aborted || this.listId !== listId) return;
+        const res = await removeTracksFromNeteasePlaylist(listId, track.id);
+        if (signal.aborted) return;
         if (res.data.code === 200 || (res.data.body && res.data.body.code === 200)) {
           // 同步本地状态：展示列表、trackIds、懒加载游标一起修
           this.songlist = this.songlist.filter((s) => s.id !== track.id);
@@ -113,34 +134,38 @@ export default {
           ElMessage.error(res.data.msg || res.data.message || this.$t('list.removeFailed'));
         }
       } catch (err) {
-        if (err !== "cancel") {
+        if (!signal.aborted && err !== "cancel" && err !== "close") {
           ElMessage.error(this.$t('list.removeFailed'));
         }
+      } finally {
+        if (!signal.aborted) this.removing = false;
       }
     },
     // 懒加载：每次只拉下一批 BATCH_SIZE 首；滚动接近底部时再拉下一批。
     // 既避免巨型请求在弱网整体卡死（分批），又避免进页面就全拉（懒加载）。
     async loadNextBatch() {
       // songs 未就绪时（歌单详情还没返回）哨兵可能已被 observer 触发
-      if (this.loading || this.noMore || !this.songs) return;
-      const chunk = this.songs.slice(this.loadedCount, this.loadedCount + BATCH_SIZE);
-      if (chunk.length === 0) { this.noMore = true; return; }
+      const { signal } = this;
+      if (signal?.aborted || this.loading || this.noMore || !this.songs || this.error) return;
+      const ids = this.songs.slice(this.loadedCount, this.loadedCount + BATCH_SIZE).map(t => t.id);
+      if (!ids.length) { this.noMore = true; return; }
       this.loading = true;
-      const idsStr = chunk.map(t => t.id).join(",");
       try {
-        const result = await getSongsDetailChunk(idsStr);
-        if (result.data && result.data.code == 200 && Array.isArray(result.data.songs)) {
-          this.songlist = this.songlist.concat(mergePrivileges(result.data));
-          this.loadedCount += chunk.length;
-          if (this.loadedCount >= this.songs.length) this.noMore = true;
-        }
-        // 失败则不推进 loadedCount，下次滚动/重试会重新请求这一批
-      } catch (e) {
-        console.error("[list] 歌曲分批加载失败:", e);
+        const { data } = await getSongsDetailChunk(ids.join(','), signal);
+        if (signal.aborted) return;
+        if (Number(data.code) !== 200 || !Array.isArray(data.songs)) throw new Error('Invalid songs');
+        const rows = orderSongs(ids, data).filter(Boolean);
+        if (!rows.length) throw new Error('Empty batch');
+        this.songlist.push(...rows);
+        this.$store.commit('MergeQueueTracks', rows);
+        this.loadedCount += ids.length;
+        this.noMore = this.loadedCount >= this.songs.length;
+        // 只有成功推进游标才能自动补页，失败时等待手动重试。
+        this.$nextTick(() => { if (!signal.aborted) this.checkSentinel(); });
+      } catch {
+        if (!signal.aborted) this.error = true;
       } finally {
-        this.loading = false;
-        // 首屏没填满时哨兵仍在视口内，继续补一批（IntersectionObserver 不会重复触发同一状态）
-        this.$nextTick(() => this.checkSentinel());
+        if (!signal.aborted) this.loading = false;
       }
     },
     checkSentinel() {
@@ -163,13 +188,14 @@ export default {
       this.observer.observe(el);
     },
   },
-  created() {
-    this.getPlayList();
+  watch: {
+    listId: { immediate: true, handler: 'getPlayList' }
   },
   mounted() {
     this.setupObserver();
   },
   beforeUnmount() {
+    this.request.cancel();
     if (this.observer) { this.observer.disconnect(); this.observer = null; }
   },
 };

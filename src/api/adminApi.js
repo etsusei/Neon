@@ -8,8 +8,8 @@ export const getAdminStats = () => {
 
 // ---------- 用户管理 ----------
 
-export const getAdminUsers = ({ page = 1, pageSize = 10, search = '' } = {}) => {
-    return apiClient.get('api/admin/users', { params: { page, pageSize, search } })
+export const getAdminUsers = ({ page = 1, pageSize = 10, signal, search = '' } = {}) => {
+    return apiClient.get('api/admin/users', { params: { page, pageSize, search }, signal })
 }
 
 export const createAdminUser = ({ username, password, is_admin = false }) => {
@@ -27,14 +27,14 @@ export const deleteAdminUser = (id) => {
 
 // ---------- 歌单管理 ----------
 
-export const getAdminPlaylists = ({ page = 1, pageSize = 10, search = '', user_id = null } = {}) => {
+export const getAdminPlaylists = ({ page = 1, pageSize = 10, signal, search = '', user_id = null } = {}) => {
     const params = { page, pageSize, search }
     if (user_id) params.user_id = user_id
-    return apiClient.get('api/admin/playlists', { params })
+    return apiClient.get('api/admin/playlists', { params, signal })
 }
 
-export const getAdminPlaylistDetail = (id) => {
-    return apiClient.get(`api/admin/playlists/${id}`)
+export const getAdminPlaylistDetail = (id, signal) => {
+    return apiClient.get(`api/admin/playlists/${id}`, { signal })
 }
 
 export const deleteAdminPlaylist = (id) => {

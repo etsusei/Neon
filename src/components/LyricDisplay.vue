@@ -37,6 +37,7 @@
 </template>
 
 <script>
+import { latestRequest } from '../utils/latestRequest';
 import { mapState } from 'vuex';
 import { getLyric } from '../api/neteaseApi';
 
@@ -50,6 +51,7 @@ export default {
   },
   data() {
     return {
+      request: latestRequest(),
       lyrics: [],
       currentLineIndex: -1,
       loading: false,
@@ -78,9 +80,7 @@ export default {
   watch: {
     currentTrack: {
       handler(newTrack, oldTrack) {
-        if (newTrack && newTrack.id && (!oldTrack || newTrack.id !== oldTrack.id)) {
-          this.fetchLyric(newTrack.id);
-        }
+        if (newTrack?.id !== oldTrack?.id) this.fetchLyric(newTrack?.id);
       },
       immediate: true
     },
@@ -88,27 +88,37 @@ export default {
       this.updateCurrentLine(time);
     }
   },
+  beforeUnmount() {
+    this.request.cancel();
+    clearTimeout(this.scrollTimer);
+  },
   methods: {
     async fetchLyric(songId) {
+      const signal = this.request.begin();
+      clearTimeout(this.scrollTimer);
+      this.userScrolling = false;
       this.lyrics = [];
       this.currentLineIndex = -1;
-      this.loading = true;
+      this.loading = !!songId;
+      if (!songId) return;
       
       try {
-        const res = await getLyric(songId);
+        const res = await getLyric(songId, signal);
+        if (signal.aborted) return;
         if (res.data && res.data.lrc && res.data.lrc.lyric) {
           this.lyrics = this.parseLyric(res.data.lrc.lyric);
           // 歌词加载后滚动到顶部
           this.$nextTick(() => {
-            if (this.$refs.content) {
+            if (!signal.aborted && this.$refs.content) {
               this.$refs.content.scrollTop = 0;
+              this.updateCurrentLine(this.currentTime);
             }
           });
         }
       } catch (e) {
-        console.error('获取歌词失败:', e);
+        if (!signal.aborted) console.warn('获取歌词失败', e.response?.status);
       } finally {
-        this.loading = false;
+        if (!signal.aborted) this.loading = false;
       }
     },
     

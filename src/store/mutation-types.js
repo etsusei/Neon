@@ -1,6 +1,8 @@
 export const PushTracks = "PushTracks";
 export const PushSearchTracks = "PushSearchTracks";
 
+export const ResetPlayback = "ResetPlayback";
+export const MergeQueueTracks = "MergeQueueTracks";
 export const RequestTrackPlayback = "RequestTrackPlayback";
 export const SetCurrentTrackIndex = "SetCurrentTrackIndex";
 export const SetPlaybackActive = "SetPlaybackActive";

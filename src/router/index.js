@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, createWebHashHistory } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message'
 import { t } from '../i18n'
 import {
@@ -8,6 +8,7 @@ import {
 import {
   clearLocalSession,
   getLocalToken,
+  isCurrentSession,
   getLocalTokenState
 } from '../utils/localAuth'
 
@@ -95,12 +96,13 @@ const routes = [
 
 // 以前用 hash 路由（ne0n.me/#/playlist/1）。老链接、收藏夹进来时，
 // 在路由初始化前换成同样的普通路径，避免落到首页。
-if (window.location.hash.startsWith('#/')) {
+const pages = process.env.VUE_APP_PAGES === '1'
+if (!pages && window.location.hash.startsWith('#/')) {
   window.history.replaceState(window.history.state, '', window.location.hash.slice(1))
 }
 
 const router = createRouter({
-  history: createWebHistory(process.env.BASE_URL),
+  history: pages ? createWebHashHistory(process.env.BASE_URL) : createWebHistory(process.env.BASE_URL),
   routes
 })
 
@@ -159,7 +161,7 @@ router.beforeEach(async (to, from, next) => {
       await refreshLocalSession({ skipLocalAuthFailureHandling: true })
     } catch (err) {
       const authCode = err.response?.data?.auth_code
-      if (['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID'].includes(authCode)) {
+      if (isCurrentSession(err.config?.session) && ['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID'].includes(authCode)) {
         next(beginLocalRelogin({ redirect: to.fullPath, navigate: false }))
         return
       }
@@ -179,7 +181,8 @@ router.beforeEach(async (to, from, next) => {
   // 管理后台需要管理员权限
   if (to.matched.some(record => record.meta.requiresAdmin)) {
     // 界面守卫以 token 内的签名权限声明为准，不信任可手动修改的 user_info。
-    const isAdmin = tokenState.status === 'valid' && !!tokenState.payload.is_admin
+    const current = getLocalTokenState()
+    const isAdmin = current.status === 'valid' && !!current.payload.is_admin
     if (!isAdmin) {
       next({ name: 'Home' })
       return

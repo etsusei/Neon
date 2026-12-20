@@ -22,21 +22,22 @@
             <player-icon name="close" />
           </button>
         </div>
-        <div class="popup-content" ref="content">
+        <div class="popup-content" ref="content" @scroll.passive="updateWindow">
+          <div :style="{ height: start * rowHeight + 'px' }"></div>
           <div
-            v-for="(track, $index) in tracks"
-            :key="$index"
-            :class="['popup-item', { 'playing': currentIndex === $index }]"
-            @click="playTrack($index)"
+            v-for="(track, offset) in visibleTracks"
+            :key="start + offset"
+            :class="['popup-item', { 'playing': currentIndex === start + offset }]"
+            @click="playTrack(start + offset)"
           >
             <div class="item-index">
               <span
-                v-if="currentIndex === $index"
+                v-if="currentIndex === start + offset"
                 class="item-eq"
                 :class="{ 'is-paused': !isPlaying }"
                 :aria-label="$t('player.nowPlaying')"
               ><i></i><i></i><i></i></span>
-              <span v-else>{{ $index + 1 }}</span>
+              <span v-else>{{ start + offset + 1 }}</span>
             </div>
             <div
               class="item-cover"
@@ -47,6 +48,7 @@
               <div class="item-artist" :title="track.artist">{{ track.artist }}</div>
             </div>
           </div>
+          <div :style="{ height: Math.max(0, tracks.length - start - visibleTracks.length) * rowHeight + 'px' }"></div>
         </div>
         </div>
       </div>
@@ -58,6 +60,8 @@
 <script>
 import { mapGetters, mapMutations, mapState } from "vuex";
 import PlayerIcon from "./player/PlayerIcon.vue";
+import { getSongsDetailBatch } from "../api/neteaseApi";
+import { latestRequest } from "../utils/latestRequest";
 
 // 桌面端从队列按钮弹出：窗口右边缘离按钮中心 26px，底边离播放条 12px
 const ANCHOR_INSET = 26;
@@ -81,10 +85,17 @@ export default {
   emits: ['close'],
   data() {
     return {
-      anchorStyle: null
+      anchorStyle: null,
+      start: 0,
+      rowHeight: 50,
+      details: latestRequest(),
+      detailTimer: null
     };
   },
   computed: {
+    visibleTracks() {
+      return this.tracks.slice(this.start, this.start + 40);
+    },
     ...mapGetters({
       tracks: "tracks",
       currentIndex: "currentTrackIndex"
@@ -103,11 +114,13 @@ export default {
           this.scrollToCurrentTrack();
         });
       } else {
+        this.cancelDetails();
         window.removeEventListener('resize', this.updatePosition);
       }
     }
   },
   beforeUnmount() {
+    this.cancelDetails();
     window.removeEventListener('resize', this.updatePosition);
   },
   methods: {
@@ -138,17 +151,27 @@ export default {
       this.$emit('close');
     },
     scrollToCurrentTrack() {
-      // teleport 后 $el 是占位注释节点，改用 ref 定位
       const container = this.$refs.content;
-      const currentItem = container?.querySelector('.popup-item.playing');
-      if (container && currentItem) {
-        // 计算滚动位置使当前歌曲显示在中间
-        const containerHeight = container.clientHeight;
-        const itemTop = currentItem.offsetTop;
-        const itemHeight = currentItem.clientHeight;
-        const scrollTo = itemTop - (containerHeight / 2) + (itemHeight / 2);
-        container.scrollTop = Math.max(0, scrollTo);
-      }
+      if (!container) return;
+      container.scrollTop = Math.max(0, ((this.currentIndex || 0) + 0.5) * this.rowHeight - container.clientHeight / 2);
+      this.updateWindow();
+    },
+    cancelDetails() {
+      clearTimeout(this.detailTimer);
+      this.details.cancel();
+    },
+    updateWindow() {
+      const container = this.$refs.content;
+      if (!container) return;
+      this.start = Math.max(0, Math.floor(container.scrollTop / this.rowHeight) - 10);
+      this.cancelDetails();
+      const ids = this.visibleTracks.filter(track => track.pending).map(track => track.id);
+      if (!ids.length) return;
+      this.detailTimer = setTimeout(async () => {
+        const signal = this.details.begin();
+        const songs = await getSongsDetailBatch(ids, signal);
+        if (!signal.aborted) this.$store.commit('MergeQueueTracks', songs);
+      }, 100);
     }
   }
 };
@@ -307,6 +330,8 @@ export default {
 }
 
 .popup-item {
+  box-sizing: border-box;
+  height: 50px;
   display: flex;
   align-items: center;
   padding: 6px 8px;

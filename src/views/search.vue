@@ -34,34 +34,16 @@
       >{{ $t(tab.label) }}</button>
     </div>
 
-    <div class="search-panes">
-      <list-search
-        v-show="activeTab === 'song'"
-        :result="songResult"
-        :loading="songLoading"
-        :hasMore="songHasMore"
-        @load-more="loadMoreSongs"
-      />
-      <search-album
-        v-show="activeTab === 'album'"
-        :result="albumResult"
-        :loading="albumLoading"
-        :hasMore="albumHasMore"
-        @load-more="loadMoreAlbums"
-      />
-      <search-artist
-        v-show="activeTab === 'artist'"
-        :result="artistResult"
-        :loading="artistLoading"
-        :hasMore="artistHasMore"
-        @load-more="loadMoreArtists"
-      />
-      <search-list
-        v-show="activeTab === 'list'"
-        :result="listResult"
-        :loading="listLoading"
-        :hasMore="listHasMore"
-        @load-more="loadMoreLists"
+    <button v-if="current.error" class="neon-btn neon-btn--secondary" @click="loadPage(activeTab, true)">
+      {{ $t('common.retry') }}
+    </button>
+    <p v-else-if="current.loaded && !current.items.length">{{ $t('common.empty') }}</p>
+    <div class="search-panes" :key="keyword">
+      <component
+        v-for="tab in tabs" :key="tab.key" :is="tab.component" v-show="activeTab === tab.key"
+        :result="pages[tab.key].items" :loading="pages[tab.key].loading"
+        :has-more="pages[tab.key].more && !pages[tab.key].error"
+        @load-more="loadPage(tab.key)"
       />
     </div>
   </div>
@@ -74,243 +56,100 @@ import searchArtist from "../components/searchArtist.vue"
 import searchList from "../components/searchList.vue"
 import {searchSongs,searchAlbums,searchArtists,searchLists,getSongsDetailBatch} from "../api/neteaseApi"
 
-const PAGE_SIZE = 20;
+import { latestRequest } from '../utils/latestRequest'
+
+const PAGE_SIZE = 20
+const tabs = [
+  { key: 'song', component: 'listSearch', label: 'search.tab.song', fetch: searchSongs, field: 'songs' },
+  { key: 'album', component: 'searchAlbum', label: 'search.tab.album', fetch: searchAlbums, field: 'albums' },
+  { key: 'artist', component: 'searchArtist', label: 'search.tab.artist', fetch: searchArtists, field: 'artists' },
+  { key: 'list', component: 'searchList', label: 'search.tab.list', fetch: searchLists, field: 'playlists' }
+]
+const newPages = () => Object.fromEntries(tabs.map(tab => [
+  tab.key, { items: [], offset: 0, loading: false, loaded: false, more: false, error: false }
+]))
 
 export default {
-    components:{
-        listSearch,
-        searchAlbum,
-        searchArtist,
-        searchList,
-    },
-    props:['keyword'],
-    data(){
-      return{
-        localKeyword: (this.keyword || '').trim(),
-        activeTab: 'song',
-        tabs: [
-          { key: 'song', label: 'search.tab.song' },
-          { key: 'album', label: 'search.tab.album' },
-          { key: 'artist', label: 'search.tab.artist' },
-          { key: 'list', label: 'search.tab.list' }
-        ],
-        // Song
-        songResult: [],
-        songOffset: 0,
-        songLoading: false,
-        songHasMore: true,
-        // Album
-        albumResult: [],
-        albumOffset: 0,
-        albumLoading: false,
-        albumHasMore: true,
-        // Artist
-        artistResult: [],
-        artistOffset: 0,
-        artistLoading: false,
-        artistHasMore: true,
-        // List
-        listResult: [],
-        listOffset: 0,
-        listLoading: false,
-        listHasMore: true
-      }
-    },
-    computed: {
-      // 实际用于请求的关键词：路由参数优先，页内输入兜底（BottomNav 用空格占位进入本页）
-      activeKeyword() {
-        return ((this.keyword || '').trim() || this.localKeyword.trim());
-      }
-    },
-    methods:{
-      // 从侧栏 / 底部导航进来时没有关键词：直接聚焦输入框，可以马上打字
-      focusIfEmpty() {
-        if (this.activeKeyword) return;
-        this.$nextTick(() => {
-          const el = this.$refs.searchInput;
-          if (el && el.offsetParent !== null) el.focus();
-        });
-      },
-      onSearch() {
-        const kw = this.localKeyword.trim();
-        if (!kw) return;
-        if (kw !== (this.keyword || '').trim()) {
-          this.$router.push({ name: 'Search', params: { keyword: kw } });
-        }
-      },
-      // ========== Song ==========
-      resetSongSearch() {
-        this.songResult = [];
-        this.songOffset = 0;
-        this.songHasMore = true;
-      },
-      async getSongs(isLoadMore = false) {
-        if (this.songLoading) return;
-        if (!isLoadMore) this.resetSongSearch();
-        
-        if (!this.activeKeyword) return;
-        this.songLoading = true;
-        try {
-          const result = await searchSongs(this.activeKeyword, this.songOffset, PAGE_SIZE);
-          if (result.data.code == "200" && result.data.result.songs) {
-            const songs = result.data.result.songs;
-            if (songs.length < PAGE_SIZE) this.songHasMore = false;
-            
-            // 使用官方API批量获取封面（一次请求，更可靠）
-            const songIds = songs.map(s => s.id);
-            const detailSongs = await getSongsDetailBatch(songIds);
-            
-            // 创建 ID 到封面的映射
-            const coverMap = {};
-            detailSongs.forEach(ds => {
-              if (ds && ds.al && ds.al.picUrl) {
-                coverMap[ds.id] = ds.al.picUrl;
-              }
-            });
-            
-            // 为每首歌设置封面
-            songs.forEach(song => {
-              song.album = song.album || {};
-              song.album.img1v1Url = coverMap[song.id] || song.album.picUrl || '';
-            });
-            
-            this.songResult = isLoadMore ? [...this.songResult, ...songs] : songs;
-            this.songOffset += songs.length;
-          } else {
-            this.songHasMore = false;
-          }
-        } catch (e) {
-          console.error('搜索歌曲失败:', e);
-        } finally {
-          this.songLoading = false;
-        }
-      },
-      loadMoreSongs() {
-        if (this.songHasMore && !this.songLoading) this.getSongs(true);
-      },
-
-      // ========== Album ==========
-      resetAlbumSearch() {
-        this.albumResult = [];
-        this.albumOffset = 0;
-        this.albumHasMore = true;
-      },
-      async getAlbums(isLoadMore = false) {
-        if (this.albumLoading) return;
-        if (!isLoadMore) this.resetAlbumSearch();
-        
-        if (!this.activeKeyword) return;
-        this.albumLoading = true;
-        try {
-          const result = await searchAlbums(this.activeKeyword, this.albumOffset, PAGE_SIZE);
-          if (result.data.code == "200" && result.data.result.albums) {
-            const albums = result.data.result.albums;
-            if (albums.length < PAGE_SIZE) this.albumHasMore = false;
-            
-            this.albumResult = isLoadMore ? [...this.albumResult, ...albums] : albums;
-            this.albumOffset += albums.length;
-          } else {
-            this.albumHasMore = false;
-          }
-        } catch (e) {
-          console.error('搜索专辑失败:', e);
-        } finally {
-          this.albumLoading = false;
-        }
-      },
-      loadMoreAlbums() {
-        if (this.albumHasMore && !this.albumLoading) this.getAlbums(true);
-      },
-
-      // ========== Artist ==========
-      resetArtistSearch() {
-        this.artistResult = [];
-        this.artistOffset = 0;
-        this.artistHasMore = true;
-      },
-      async getArtists(isLoadMore = false) {
-        if (this.artistLoading) return;
-        if (!isLoadMore) this.resetArtistSearch();
-        
-        if (!this.activeKeyword) return;
-        this.artistLoading = true;
-        try {
-          const result = await searchArtists(this.activeKeyword, this.artistOffset, PAGE_SIZE);
-          if (result.data.code == "200" && result.data.result.artists) {
-            const artists = result.data.result.artists;
-            if (artists.length < PAGE_SIZE) this.artistHasMore = false;
-            
-            this.artistResult = isLoadMore ? [...this.artistResult, ...artists] : artists;
-            this.artistOffset += artists.length;
-          } else {
-            this.artistHasMore = false;
-          }
-        } catch (e) {
-          console.error('搜索艺人失败:', e);
-        } finally {
-          this.artistLoading = false;
-        }
-      },
-      loadMoreArtists() {
-        if (this.artistHasMore && !this.artistLoading) this.getArtists(true);
-      },
-
-      // ========== List ==========
-      resetListSearch() {
-        this.listResult = [];
-        this.listOffset = 0;
-        this.listHasMore = true;
-      },
-      async getLists(isLoadMore = false) {
-        if (this.listLoading) return;
-        if (!isLoadMore) this.resetListSearch();
-        
-        if (!this.activeKeyword) return;
-        this.listLoading = true;
-        try {
-          const result = await searchLists(this.activeKeyword, this.listOffset, PAGE_SIZE);
-          if (result.data.code == "200" && result.data.result.playlists) {
-            const playlists = result.data.result.playlists;
-            if (playlists.length < PAGE_SIZE) this.listHasMore = false;
-            
-            this.listResult = isLoadMore ? [...this.listResult, ...playlists] : playlists;
-            this.listOffset += playlists.length;
-          } else {
-            this.listHasMore = false;
-          }
-        } catch (e) {
-          console.error('搜索歌单失败:', e);
-        } finally {
-          this.listLoading = false;
-        }
-      },
-      loadMoreLists() {
-        if (this.listHasMore && !this.listLoading) this.getLists(true);
-      }
-    },
-    watch: {
-      keyword: {
-        handler(newKeyword, oldKeyword) {
-          if (newKeyword && newKeyword !== oldKeyword) {
-            this.localKeyword = newKeyword.trim();
-            this.focusIfEmpty();
-            this.getSongs();
-            this.getAlbums();
-            this.getArtists();
-            this.getLists();
-          }
-        },
-        immediate: false
-      }
-    },
-    mounted(){
-      this.focusIfEmpty();
-      this.getSongs();
-      this.getAlbums();
-      this.getArtists();
-      this.getLists();
+  components: { listSearch, searchAlbum, searchArtist, searchList },
+  props: ['keyword'],
+  data() {
+    return {
+      tabs, activeTab: 'song', localKeyword: '', pages: newPages(),
+      searchRequest: latestRequest(), signal: null
     }
-};
+  },
+  computed: {
+    current() { return this.pages[this.activeTab] }
+  },
+  watch: {
+    keyword: {
+      immediate: true,
+      handler(value) {
+        // 换词时原子地替换四个分类，旧请求不能更新新页面的游标或 loading。
+        this.signal = this.searchRequest.begin()
+        this.pages = newPages()
+        this.localKeyword = (value || '').trim()
+        if (this.localKeyword) this.loadPage(this.activeTab)
+        else this.$nextTick(() => {
+          const input = this.$refs.searchInput
+          if (input && input.offsetParent !== null) input.focus()
+        })
+      }
+    },
+    activeTab(key) {
+      if (!this.pages[key].loaded) this.loadPage(key)
+    }
+  },
+  beforeUnmount() {
+    this.searchRequest.cancel()
+  },
+  methods: {
+    onSearch() {
+      const keyword = this.localKeyword.trim()
+      if (!keyword) return
+      if (keyword !== (this.keyword || '').trim()) {
+        this.$router.push({ name: 'Search', params: { keyword } })
+      } else if (this.current.error) this.loadPage(this.activeTab, true)
+    },
+    async loadPage(key, retry = false) {
+      const page = this.pages[key]
+      const keyword = (this.keyword || '').trim()
+      const signal = this.signal
+      if (!keyword || page.loading || (page.error && !retry) || (page.loaded && !page.more)) return
+      page.loading = true
+      page.error = false
+      try {
+        const tab = tabs.find(t => t.key === key)
+        const { data } = await tab.fetch(keyword, page.offset, PAGE_SIZE, signal)
+        if (signal.aborted) return
+        if (Number(data.code) !== 200) throw new Error('Search failed')
+        const items = data.result?.[tab.field] || []
+        const start = page.items.length
+        page.items.push(...items)
+        page.offset += items.length
+        page.more = items.length >= PAGE_SIZE
+        page.loaded = true
+        if (key === 'song' && items.length) this.fillCovers(page, start, items, signal)
+      } catch {
+        if (!signal.aborted) page.error = true
+      } finally {
+        if (!signal.aborted) page.loading = false
+      }
+    },
+    async fillCovers(page, start, items, signal) {
+      const songs = await getSongsDetailBatch(items.map(s => s.id), signal)
+      if (signal.aborted) return
+      const byId = new Map(songs.map(song => [String(song.id), song]))
+      items.forEach((item, i) => {
+        const song = page.items[start + i]
+        const detail = byId.get(String(item.id))
+        if (!detail || !song) return
+        if (detail.al?.picUrl) song.album = { ...song.album, img1v1Url: detail.al.picUrl }
+        if (detail.privilege) song.privilege = detail.privilege
+      })
+    }
+  }
+}
 </script>
 
 <style lang="scss" scoped>

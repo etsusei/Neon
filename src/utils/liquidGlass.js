@@ -143,6 +143,9 @@ function renderDisplacementMap(w, h, r, opts, open) {
   return { url: canvas.toDataURL(), maxMag }
 }
 
+// 透明白与原贴图中 alpha 为 0 的像素完全相同，按运行平台的字节序填充。
+const clearRim = new Uint32Array(new Uint8Array([255, 255, 255, 0]).buffer)[0]
+
 // 高光贴图（边缘 rim light）
 function renderSpecularMap(w, h, r, opts, open) {
   const sdf = makeSDF(w, h, r, open, openExtent(r, opts))
@@ -156,9 +159,18 @@ function renderSpecularMap(w, h, r, opts, open) {
   const ctx = canvas.getContext('2d')
   const img = ctx.createImageData(w, h)
   const data = img.data
+  new Uint32Array(data.buffer, data.byteOffset, w * h).fill(clearRim)
 
+  // 原式只有 d < bezel * specWidth 的像素可能发光。保留完整分辨率及圆角范围，
+  // 在中间行跳过必然透明的列。开放边只会将实际边界推得更远。
+  const rim = Math.max(1, Math.ceil(bezel * specWidth) + 1)
+  const corner = Math.max(rim, Math.ceil(r))
   for (let y = 0; y < h; y++) {
+    const fromEdge = Math.min(y, h - y - 1)
+    const left = fromEdge < rim ? w : (fromEdge < corner ? corner : rim)
+    const right = w - left
     for (let x = 0; x < w; x++) {
+      if (x === left && right > left) x = right
       const i = (y * w + x) * 4
       const d = -sdf(x + 0.5, y + 0.5)
       let a = 0
@@ -313,7 +325,7 @@ function acquireFilter(w, h, r, opts, open) {
       id,
       refs: 0,
       el: buildFilter(id, w, h, r, opts, open),
-      specUrl: renderSpecularMap(w, h, r, opts, open),
+      specUrl: acquireSpecular(w, h, r, opts, open),
       key,
     }
     defsEl.appendChild(entry.el)
@@ -338,7 +350,7 @@ const specCache = new Map()
 function acquireSpecular(w, h, r, opts, open) {
   const key = cacheKey(w, h, r, opts, open)
   if (!specCache.has(key)) {
-    if (specCache.size > 32) specCache.clear()
+    if (specCache.size >= 32) specCache.delete(specCache.keys().next().value)
     specCache.set(key, renderSpecularMap(w, h, r, opts, open))
   }
   return specCache.get(key)

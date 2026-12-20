@@ -17,14 +17,12 @@ function isDistinctColor(color, palette, minDistance) {
 }
 
 function fillPalette(palette, targetCount) {
+  // 少色封面沿用主色的亮暗变体，保持经典背景的原有色调和亮度。
+  if (!palette.length && targetCount > 0) palette.push(new THREE.Color(0x333333));
+  const dominant = palette[0];
   while (palette.length < targetCount) {
-    if (palette.length > 0) {
-      const sourceIndex = palette.length % palette.length;
-      const lightnessShift = (palette.length % 2 === 0) ? 0.05 : -0.05;
-      palette.push(palette[sourceIndex].clone().offsetHSL(0, 0, lightnessShift));
-    } else {
-      palette.push(new THREE.Color(0x333333));
-    }
+    const lightnessShift = palette.length % 2 === 0 ? 0.05 : -0.05;
+    palette.push(dominant.clone().offsetHSL(0, 0, lightnessShift));
   }
   return palette;
 }

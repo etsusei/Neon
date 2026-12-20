@@ -12,7 +12,6 @@
 </template>
 
 <script>
-import axios from "axios"
 export default {
   data() {
     return {
@@ -67,15 +66,6 @@ export default {
 
       renderFrame();
     },
-    getData(){
-        axios({
-            url:'https://music.163.com/song/media/outer/url?id=34228594.mp3',
-            method:'get',
-            headers:{'Access-Control-Allow-Origin': '*'},
-            withCredentials:true,
-        }).then((reponse)=>{
-        })
-    },
     play(){
         this.btn.display="none";
         this.audio.play();
@@ -84,7 +74,6 @@ export default {
   },
   created(){},
   mounted() {
-      this.getData();
     this.btn = document.getElementById("play-btn");
     this.audio = document.getElementById("audio");
   },

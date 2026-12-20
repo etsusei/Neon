@@ -7,7 +7,7 @@
 
 ## Project setup
 ```
-npm install
+npm ci
 ```
 
 ### Compiles and hot-reloads for development
@@ -20,10 +20,14 @@ npm run serve
 npm run build
 ```
 
-### Lints and fixes files
+### Offline regression checks
+
 ```
-npm run lint
+npm run lint -- --no-fix
+npm test
 ```
+
+CI uses Node.js 22. Set `VUE_APP_API_BASE_URL` to point the development server at a local Neon backend. Deploy the updated backend before this client so that selected exports and playlist details are available. Server builds default to the root path. GitHub Pages uses `VUE_APP_PAGES=1` and `VUE_APP_PUBLIC_PATH` for hash routing under the repository path.
 
 ### Customize configuration
 See [Configuration Reference](https://cli.vuejs.org/config/).

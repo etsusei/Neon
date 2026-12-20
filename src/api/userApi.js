@@ -2,12 +2,12 @@ import { apiClient } from "./http"
 
 // ========== Auth API ==========
 
-export const login = (username, password) => {
-    return apiClient.post('api/auth/login', { username, password })
+export const login = (username, password, signal) => {
+    return apiClient.post('api/auth/login', { username, password }, { signal })
 }
 
-export const getCurrentUser = () => {
-    return apiClient.get('api/auth/me')
+export const getCurrentUser = signal => {
+    return apiClient.get('api/auth/me', { signal })
 }
 
 export const updateProfile = (data) => {
@@ -16,8 +16,8 @@ export const updateProfile = (data) => {
 
 // ========== Playlist API ==========
 
-export const getMyPlaylists = () => {
-    return apiClient.get('api/playlists')
+export const getMyPlaylists = signal => {
+    return apiClient.get('api/playlists', { signal })
 }
 
 export const createPlaylist = (name, cover) => {
@@ -28,8 +28,8 @@ export const deletePlaylist = (id) => {
     return apiClient.delete(`api/playlists/${id}`)
 }
 
-export const getPlaylistSongs = (id) => {
-    return apiClient.get(`api/playlists/${id}/songs`)
+export const getPlaylist = (id, signal) => {
+    return apiClient.get(`api/playlists/${id}`, { signal })
 }
 
 export const addSongToPlaylist = (playlistId, song) => {
@@ -48,10 +48,10 @@ export const removeSongFromPlaylist = (playlistId, songId) => {
 
 // ========== Export / import API ==========
 
-export const exportPlaylists = () => {
-    return apiClient.get('api/export')
+export const exportPlaylists = ids => {
+    return apiClient.post('api/export/selected', { ids }, { timeout: 60000 })
 }
 
 export const importPlaylists = (data) => {
-    return apiClient.post('api/export', data)
+    return apiClient.post('api/export', data, { timeout: 60000 })
 }

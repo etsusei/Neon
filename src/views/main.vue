@@ -108,6 +108,8 @@ export default {
         if(result.data.code=="200"){
           this.trendList=result.data.playlists;
         }
+      }).catch(err => {
+        console.warn('Trending request failed', err.response?.status || err.code);
       }).finally(() => {
         this.trendReady = true;
       })
@@ -118,7 +120,7 @@ export default {
           this.rankList=result.data.list;
         }
       }).catch(err => {
-        console.error('getRank error:', err);
+        console.warn('Ranking request failed', err.response?.status || err.code);
       }).finally(() => {
         this.rankReady = true;
       })

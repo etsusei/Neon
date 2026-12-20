@@ -66,7 +66,7 @@
             size="small"
             :aria-label="`删除歌单 ${data.name}`"
             v-tooltip.top="'删除歌单'"
-            @click="confirmDeletePlaylist(data)"
+            :disabled="pending.has(data.id)" @click="confirmDeletePlaylist(data)"
           />
         </template>
       </Column>
@@ -118,7 +118,7 @@
               size="small"
               :aria-label="`从歌单移除 ${data.song_name || data.song_id}`"
               v-tooltip.top="'移除歌曲'"
-              @click="confirmRemoveSong(data)"
+              :disabled="pending.has(detail.id)" @click="confirmRemoveSong(data)"
             />
           </template>
         </Column>
@@ -129,6 +129,7 @@
 
 <script>
 import dayjs from 'dayjs'
+import { latestRequest } from '../../utils/latestRequest'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import IconField from 'primevue/iconfield'
@@ -162,15 +163,23 @@ export default {
       pageSize: 10,
       search: '',
       loading: false,
+      pageRequest: latestRequest(),
+      pending: new Set(),
+      disposed: false,
       // 详情
       detailDialog: false,
+      detailRequest: latestRequest(),
       detail: null,
       detailLoading: false
     }
   },
   watch: {
+    detailDialog(open) {
+      if (!open) this.detailRequest.cancel()
+    },
     // 输入即搜，停顿 300ms 再请求
     search() {
+      this.pageRequest.cancel()
       clearTimeout(this.searchTimer)
       this.searchTimer = setTimeout(() => this.loadPlaylists(1), 300)
     }
@@ -179,6 +188,9 @@ export default {
     this.loadPlaylists()
   },
   beforeUnmount() {
+    this.disposed = true
+    this.detailRequest.cancel()
+    this.pageRequest.cancel()
     clearTimeout(this.searchTimer)
   },
   methods: {
@@ -189,10 +201,14 @@ export default {
       return safeNeteaseThumb(url, 80)
     },
     async loadPlaylists(page) {
+      if (this.disposed) return
+      clearTimeout(this.searchTimer)
+      const signal = this.pageRequest.begin()
       if (page) this.page = page
       this.loading = true
       try {
-        const res = await getAdminPlaylists({ page: this.page, pageSize: this.pageSize, search: this.search })
+        const res = await getAdminPlaylists({ page: this.page, pageSize: this.pageSize, search: this.search, signal })
+        if (signal.aborted) return
         if (res.data.code === 200) {
           this.playlists = res.data.data.list.map(p => ({
             ...p,
@@ -201,9 +217,9 @@ export default {
           this.total = res.data.data.total
         }
       } catch (err) {
-        this.toastError(err, '加载歌单列表失败')
+        if (!signal.aborted) this.toastError(err, '加载歌单列表失败')
       } finally {
-        this.loading = false
+        if (!signal.aborted) this.loading = false
       }
     },
     onPage(event) {
@@ -213,18 +229,20 @@ export default {
     },
     // ---------- 详情 ----------
     async openDetail(playlist) {
+      const signal = this.detailRequest.begin()
       this.detail = { ...playlist, songs: [] }
       this.detailDialog = true
       this.detailLoading = true
       try {
-        const res = await getAdminPlaylistDetail(playlist.id)
+        const res = await getAdminPlaylistDetail(playlist.id, signal)
+        if (signal.aborted || !this.detailDialog) return
         if (res.data.code === 200) {
           this.detail = res.data.data
         }
       } catch (err) {
-        this.toastError(err, '加载歌单详情失败')
+        if (!signal.aborted) this.toastError(err, '加载歌单详情失败')
       } finally {
-        this.detailLoading = false
+        if (!signal.aborted) this.detailLoading = false
       }
     },
     // ---------- 删除歌单 ----------
@@ -236,6 +254,8 @@ export default {
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
         acceptProps: { label: '删除' },
         accept: async () => {
+          if (this.disposed || this.pending.has(playlist.id)) return
+          this.pending.add(playlist.id)
           try {
             await deleteAdminPlaylist(playlist.id)
             this.$toast.add({ severity: 'success', summary: '删除成功', detail: `歌单「${playlist.name}」已删除`, life: 3000 })
@@ -243,12 +263,18 @@ export default {
             this.loadPlaylists()
           } catch (err) {
             this.toastError(err, '删除失败')
+          } finally {
+            this.pending.delete(playlist.id)
           }
         }
       })
     },
     // ---------- 移除歌曲 ----------
     confirmRemoveSong(song) {
+      const detail = this.detail
+      if (!detail || this.detailLoading) return
+      const { id } = detail
+      const songId = song.song_id
       this.$confirm.require({
         message: `确定从歌单中移除「${song.song_name || song.song_id}」吗？`,
         header: '移除歌曲',
@@ -256,13 +282,19 @@ export default {
         rejectProps: { label: '取消', severity: 'secondary', outlined: true },
         acceptProps: { label: '移除' },
         accept: async () => {
+          if (this.disposed || !this.detailDialog || this.detail !== detail || this.pending.has(id)) return
+          this.pending.add(id)
           try {
-            await removeAdminPlaylistSong(this.detail.id, song.song_id)
-            this.detail.songs = this.detail.songs.filter(s => s.song_id !== song.song_id)
+            await removeAdminPlaylistSong(id, songId)
+            if (this.disposed) return
+            if (this.detail === detail) detail.songs = detail.songs.filter(s => s.song_id !== songId)
+            else if (this.detailDialog && this.detail?.id === id) this.openDetail(this.detail)
             this.$toast.add({ severity: 'success', summary: '移除成功', detail: `已移除「${song.song_name || song.song_id}」`, life: 3000 })
             this.loadPlaylists()
           } catch (err) {
             this.toastError(err, '移除失败')
+          } finally {
+            this.pending.delete(id)
           }
         }
       })

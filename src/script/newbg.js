@@ -1,3 +1,5 @@
+import * as THREE from 'three'
+
 // TouchTexture class
 class TouchTexture {
   constructor() {

@@ -1,5 +1,7 @@
 import axios from "axios"
 import {
+  captureSession,
+  isCurrentSession,
   getLocalTokenState,
   isLocalAuthCode,
   updateLocalToken
@@ -19,8 +21,8 @@ export const externalClient = axios.create({
 })
 
 const REFRESH_THROTTLE_MS = 30 * 60 * 1000
-let refreshPromise = null
-let lastRefreshAttemptAt = 0
+let pendingRefresh = null
+let lastRefresh = null
 let localAuthFailureHandler = null
 
 export const setLocalAuthFailureHandler = handler => {
@@ -31,25 +33,33 @@ const notifyLocalAuthFailure = authCode => {
   if (localAuthFailureHandler) localAuthFailureHandler(authCode)
 }
 
+export function sessionHeaders({ token, cookie }) {
+  const headers = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (cookie) headers['X-Netease-Cookie'] = encodeURIComponent(cookie)
+  return headers
+}
+
 apiClient.interceptors.request.use(config => {
-  const token = localStorage.getItem('auth_token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  // 网易云登录态：整串 cookie 编码后放自定义头，后端解析后以用户账号调网易接口(严格模式，不再用服务器 VIP Cookie)
-  const neteaseCookie = localStorage.getItem('netease_cookie')
-  if (neteaseCookie && !config.headers['X-Netease-Cookie']) {
-    config.headers['X-Netease-Cookie'] = encodeURIComponent(neteaseCookie)
-  }
+  config.session = captureSession()
+  const headers = sessionHeaders(config.session)
+  // 登录校验显式传入的是待验证的网易云凭证。
+  if (config.headers['X-Netease-Cookie']) delete headers['X-Netease-Cookie']
+  Object.assign(config.headers, headers)
   return config
-})
+}, undefined, { synchronous: true })
 
 apiClient.interceptors.response.use(
-  response => response,
+  response => {
+    if (response.config?.session && !isCurrentSession(response.config.session, true)) {
+      throw new axios.CanceledError('Session changed')
+    }
+    return response
+  },
   error => {
     const authCode = error.response?.data?.auth_code
     if (
-      isLocalAuthCode(authCode) &&
+      isLocalAuthCode(authCode) && isCurrentSession(error.config?.session) &&
       !error.config?.skipLocalAuthFailureHandling
     ) {
       notifyLocalAuthFailure(authCode)
@@ -82,38 +92,57 @@ export const refreshLocalSession = ({
     return Promise.resolve({ ...state, status: 'admin' })
   }
 
-  const now = Date.now()
-  if (!force && now - lastRefreshAttemptAt < REFRESH_THROTTLE_MS) {
+  if (pendingRefresh && isCurrentSession(pendingRefresh.session)) return pendingRefresh.promise
+  if (!force && lastRefresh && isCurrentSession(lastRefresh.session) &&
+      Date.now() - lastRefresh.at < lastRefresh.ttl) {
     return Promise.resolve({ ...state, status: 'throttled' })
   }
-  if (refreshPromise) return refreshPromise
 
-  lastRefreshAttemptAt = now
-  refreshPromise = apiClient.post('api/auth/refresh', null, {
+  const session = captureSession()
+  const promise = apiClient.post('api/auth/refresh', null, {
     skipLocalAuthFailureHandling
   }).then(response => {
+    if (!isCurrentSession(session)) return { status: 'stale' }
     const token = response.data?.data?.token
     if (!token) throw new Error('Refresh response did not include a token')
     updateLocalToken(token)
+    lastRefresh = { session: captureSession(), at: Date.now(), ttl: REFRESH_THROTTLE_MS }
     return { status: 'refreshed', token }
+  }).catch(error => {
+    if (!isCurrentSession(session)) return { status: 'stale' }
+    // 断网时留一个短冷却期，避免每次路由切换都再次等待请求超时。
+    if (!isLocalAuthCode(error.response?.data?.auth_code)) lastRefresh = { session, at: Date.now(), ttl: 30000 }
+    throw error
   }).finally(() => {
-    refreshPromise = null
+    if (pendingRefresh?.promise === promise) pendingRefresh = null
   })
-
-  return refreshPromise
+  pendingRefresh = { session, promise }
+  return promise
 }
 
-export const getWithRetry = async (url, { retries = 2, retryDelay = 800 } = {}) => {
-  let lastErr
-  for (let attempt = 0; attempt <= retries; attempt++) {
+const delay = (ms, signal) => new Promise((resolve, reject) => {
+  const cancel = () => {
+    clearTimeout(timer)
+    reject(new axios.CanceledError())
+  }
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', cancel)
+    resolve()
+  }, ms)
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+})
+
+export const getWithRetry = async (url, { retries = 2, retryDelay = 800, signal } = {}) => {
+  const session = captureSession()
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted || !isCurrentSession(session, true)) throw new axios.CanceledError()
     try {
-      return await apiClient.get(url)
-    } catch (e) {
-      lastErr = e
-      if (attempt < retries) {
-        await new Promise(resolve => setTimeout(resolve, retryDelay * (attempt + 1)))
-      }
+      return await apiClient.get(url, { signal })
+    } catch (error) {
+      const status = error.response?.status
+      if (attempt >= retries || axios.isCancel(error) || (status && status < 500)) throw error
+      await delay(retryDelay * Math.pow(2, attempt), signal)
     }
   }
-  throw lastErr
 }

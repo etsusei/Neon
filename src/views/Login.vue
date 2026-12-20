@@ -1,7 +1,7 @@
 <template>
   <div class="login-container" :class="{ 'keyboard-open': isKeyboardOpen }">
     <!-- 与登录后待机时相同的流动背景（光谱单色系） -->
-    <cover-flow-background />
+    <cover-flow-background :track-luminance="false" />
     
     <!-- SVG Filter for Liquid Glass -->
     <svg style="display: none;">
@@ -117,7 +117,7 @@
         </div>
 
         <div class="admin-entry">
-          <a @click="showAdminDialog = true">
+          <a @click="openAdminDialog">
             <i class="fa fa-shield"></i> {{ $t('login.adminEntry') }}
           </a>
         </div>
@@ -146,7 +146,7 @@
         <div class="admin-field">
           <label for="admin-password">{{ $t('login.password') }}</label>
           <Password
-            id="admin-password"
+            inputId="admin-password"
             v-model="adminPassword"
             :feedback="false"
             toggle-mask
@@ -170,6 +170,7 @@
 </template>
 
 <script>
+import { latestRequest } from '../utils/latestRequest'
 import { login } from '../api/userApi'
 import { getQrKey, checkQrStatus, getNeteaseLoginStatus } from '../api/neteaseUserApi'
 import { setNeteaseLogin, isNeteaseLoggedIn } from '../utils/neteaseAuth'
@@ -215,6 +216,7 @@ export default {
       qrImg: '',
       qrStatus: 'loading', // loading | waiting | scanned | expired | success
       qrKey: '',
+      loginRequest: latestRequest(),
       pollTimer: null,
       pollInFlight: false,
       neteaseError: '',
@@ -256,55 +258,56 @@ export default {
       document.documentElement.style.setProperty('--login-viewport-top', `${viewportTop}px`)
       this.isKeyboardOpen = Boolean(isFormField && viewportHeight < window.innerHeight - 120)
     },
-    async handleLogin() {
-      this.error = ''
-      this.loading = true
-
-      try {
-        const res = await login(this.username, this.password)
-        if (res.data.code === 200) {
-          setLocalSession(res.data.data.token, res.data.data.user)
-          this.$router.replace(this.safeLoginRedirect('/'))
-        } else {
-          this.error = res.data.msg || this.$t('login.failed')
-        }
-      } catch (err) {
-        this.error = err.response?.data?.msg || this.$t('common.networkError')
-      } finally {
-        this.loading = false
-      }
+    handleLogin() {
+      return this.submitAccount(false)
     },
-    async handleAdminLogin() {
-      if (!this.adminUsername || !this.adminPassword) {
-        this.adminError = this.$t('login.needCredentials')
+    handleAdminLogin() {
+      return this.submitAccount(true)
+    },
+    async submitAccount(admin) {
+      const username = admin ? this.adminUsername : this.username
+      const password = admin ? this.adminPassword : this.password
+      const error = admin ? 'adminError' : 'error'
+      const busy = admin ? 'adminLoading' : 'loading'
+      if (this[busy]) return
+      if (!username || !password) {
+        this[error] = this.$t('login.needCredentials')
         return
       }
-      this.adminError = ''
-      this.adminLoading = true
-
+      this.stopPolling()
+      const signal = this.loginRequest.begin()
+      this[error] = ''
+      this[busy] = true
       try {
-        const res = await login(this.adminUsername, this.adminPassword)
-        if (res.data.code === 200) {
-          if (!res.data.data.user.is_admin) {
-            this.adminError = this.$t('login.notAdmin')
-            return
-          }
-          setLocalSession(res.data.data.token, res.data.data.user)
-          this.$router.replace(this.safeLoginRedirect('/admin'))
-        } else {
-          this.adminError = res.data.msg || this.$t('login.failed')
+        const res = await login(username, password, signal)
+        if (signal.aborted) return
+        if (res.data.code !== 200) {
+          this[error] = res.data.msg || this.$t('login.failed')
+          return
         }
+        const { token, user } = res.data.data
+        if (admin && !user.is_admin) {
+          this.adminError = this.$t('login.notAdmin')
+          return
+        }
+        setLocalSession(token, user)
+        this.$router.replace(this.safeLoginRedirect(admin ? '/admin' : '/'))
       } catch (err) {
-        this.adminError = err.response?.data?.msg || this.$t('common.networkError')
+        if (!signal.aborted) this[error] = err.response?.data?.msg || this.$t('common.networkError')
       } finally {
-        this.adminLoading = false
+        if (!signal.aborted) this[busy] = false
       }
     },
+    openAdminDialog() {
+      this.stopPolling()
+      this.showAdminDialog = true
+    },
     resetAdminForm() {
+      this.stopPolling()
       this.adminUsername = ''
       this.adminPassword = ''
       this.adminError = ''
-      this.adminLoading = false
+      if (this.loginMode === 'netease' && !this.showManualCookie) this.startNeteaseLogin()
     },
     safeLoginRedirect(fallback) {
       const redirect = this.$route.query.redirect
@@ -332,38 +335,48 @@ export default {
     },
     async startNeteaseLogin() {
       this.stopPolling()
+      const signal = this.loginRequest.begin()
       this.qrImg = ''
       this.qrStatus = 'loading'
       this.neteaseError = ''
       try {
-        const res = await getQrKey()
+        const res = await getQrKey(signal)
+        if (signal.aborted) return
         const unikey = res.data?.data?.unikey
         if (!unikey) throw new Error('no unikey')
         this.qrKey = unikey
-        this.qrImg = await QRCode.toDataURL(`https://music.163.com/login?codekey=${unikey}`, {
+        const qrImg = await QRCode.toDataURL(`https://music.163.com/login?codekey=${unikey}`, {
           width: 200,
           margin: 1
         })
+        if (signal.aborted) return
+        this.qrImg = qrImg
         this.qrStatus = 'waiting'
-        this.pollTimer = setInterval(this.pollQrStatus, 2000)
+        this.pollTimer = setInterval(() => this.pollQrStatus(signal), 2000)
       } catch (err) {
-        console.error('QR key error:', err)
+        if (signal.aborted) return
         this.qrStatus = 'expired'
         this.neteaseError = this.$t('login.qrFailed')
       }
     },
     stopPolling() {
+      this.loginRequest.cancel()
+      this.loading = this.adminLoading = this.neteaseLoading = false
+      this.clearPollingTimer()
+    },
+    clearPollingTimer() {
       if (this.pollTimer) {
         clearInterval(this.pollTimer)
         this.pollTimer = null
       }
       this.pollInFlight = false
     },
-    async pollQrStatus() {
-      if (this.pollInFlight || !this.qrKey) return
+    async pollQrStatus(signal) {
+      if (signal.aborted || this.pollInFlight || !this.qrKey) return
       this.pollInFlight = true
       try {
-        const res = await checkQrStatus(this.qrKey)
+        const res = await checkQrStatus(this.qrKey, signal)
+        if (signal.aborted) return
         const code = res.data?.code
         if (code === 800) {
           this.qrStatus = 'expired'
@@ -371,9 +384,9 @@ export default {
         } else if (code === 802) {
           this.qrStatus = 'scanned'
         } else if (code === 803) {
-          this.stopPolling()
+          this.clearPollingTimer()
           this.qrStatus = 'success'
-          await this.finishNeteaseLogin(res.data.cookie)
+          await this.finishNeteaseLogin(res.data.cookie, signal)
         } else if (code !== undefined && code !== 801) {
           // 其他状态码（如 8821 风控）：终止轮询，展示网易返回的真实原因
           this.stopPolling()
@@ -382,6 +395,7 @@ export default {
         }
         // 801 等待扫码：保持现状继续轮询
       } catch (err) {
+        if (signal.aborted) return
         // HTTP 错误时响应体里往往有真实状态码，能识别就按上面的逻辑处理
         const body = err.response?.data
         if (body && body.code !== undefined && ![800, 801, 802, 803].includes(body.code)) {
@@ -390,10 +404,10 @@ export default {
           this.neteaseError = this.$t('login.failedWithCode', { msg: body.message || this.$t('login.failed'), code: body.code })
         } else {
           // 单次轮询失败不终止流程，下一轮继续
-          console.error('QR poll error:', err)
+          console.warn('QR poll error', err.response?.status)
         }
       } finally {
-        this.pollInFlight = false
+        if (!signal.aborted) this.pollInFlight = false
       }
     },
     // 从 Set-Cookie 拼出的串里剔除 Max-Age/Expires/Path 等属性，只留真正的键值对
@@ -404,16 +418,17 @@ export default {
         .filter(p => p && p.includes('=') && !/^(Max-Age|Expires|Path|Domain|HTTPOnly|Secure|SameSite)=/i.test(p))
         .join('; ')
     },
-    async finishNeteaseLogin(rawCookie) {
+    async finishNeteaseLogin(rawCookie, signal) {
       const cookie = this.cleanCookieString(rawCookie)
-      if (!cookie.includes('MUSIC_U')) {
+      if (!/(?:^|;\s*)MUSIC_U=[^;\s]+/.test(cookie)) {
         this.qrStatus = 'expired'
         this.neteaseError = this.$t('login.noCredential')
         return
       }
       this.neteaseLoading = true
       try {
-        const res = await getNeteaseLoginStatus(cookie)
+        const res = await getNeteaseLoginStatus(cookie, signal)
+        if (signal.aborted) return
         const profile = res.data?.data?.profile
         if (!profile) {
           this.qrStatus = 'expired'
@@ -427,11 +442,11 @@ export default {
         })
         this.$router.push('/')
       } catch (err) {
-        console.error('NetEase login status error:', err)
+        if (signal.aborted) return
         this.qrStatus = 'expired'
         this.neteaseError = this.$t('login.verifyFailed')
       } finally {
-        this.neteaseLoading = false
+        if (!signal.aborted) this.neteaseLoading = false
       }
     },
     openManualCookie() {
@@ -446,11 +461,12 @@ export default {
     },
     async handleManualCookieLogin() {
       const cookie = this.cleanCookieString(this.manualCookie)
-      if (!cookie.includes('MUSIC_U')) {
+      if (!/(?:^|;\s*)MUSIC_U=[^;\s]+/.test(cookie)) {
         this.neteaseError = this.$t('login.needMusicU')
         return
       }
-      await this.finishNeteaseLogin(cookie)
+      if (this.neteaseLoading) return
+      await this.finishNeteaseLogin(cookie, this.loginRequest.begin())
     }
   },
   mounted() {

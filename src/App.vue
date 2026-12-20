@@ -36,7 +36,7 @@ import AppBackgroundLayer from "./components/AppBackgroundLayer.vue";
 import AppMainLayout from "./components/AppMainLayout.vue";
 import LyricDisplay from "./components/LyricDisplay.vue";
 import { refreshLocalSession } from './api/http';
-import { getLocalTokenState } from './utils/localAuth';
+import { getLocalTokenState, localUser, syncLocalUser, decodeLocalToken } from './utils/localAuth';
 
 const AUTH_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
@@ -77,28 +77,31 @@ export default {
       return this.$route.name === 'Login' || this.$route.path.startsWith('/admin');
     },
     displayUsername() {
-      try {
-        const userInfo = localStorage.getItem('user_info');
-        if (userInfo) {
-          const user = JSON.parse(userInfo);
-          return user.username || 'User';
-        }
-      } catch (error) {
-        console.error('Failed to parse user info:', error);
-      }
-      return 'User';
+      return localUser.value?.username || 'User';
     }
   },
   mounted() {
     this.applySavedDarkMode();
     this.kickStandaloneViewport();
     this.startLocalSessionRefresh();
+    window.addEventListener('storage', this.onSessionChange);
   },
   beforeUnmount() {
+    window.removeEventListener('storage', this.onSessionChange);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.authRefreshTimer) clearInterval(this.authRefreshTimer);
   },
   methods: {
+    onSessionChange(event) {
+      if (event.key === 'user_info') syncLocalUser();
+      if (event.key === 'auth_token') {
+        const before = decodeLocalToken(event.oldValue);
+        const after = decodeLocalToken(event.newValue);
+        if (before && after && before.id === after.id && before.is_admin === after.is_admin) return;
+      } else if (event.key !== null && event.key !== 'netease_cookie') return;
+      // 其他标签页登出或切换身份，销毁原账号的全部页面和在途操作。
+      window.location.reload();
+    },
     startLocalSessionRefresh() {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
       this.authRefreshTimer = setInterval(() => {
@@ -112,7 +115,7 @@ export default {
       refreshLocalSession().catch(error => {
         // 明确的认证失效由响应拦截器处理；断网/5xx 仅记录，不退出。
         if (!error.response?.data?.auth_code) {
-          console.warn('Silent session refresh failed:', error)
+          console.warn('Silent session refresh failed', error.response?.status || error.code)
         }
       });
     },

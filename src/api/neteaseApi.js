@@ -5,14 +5,9 @@ import { thumb } from "../utils/imgThumb"
 const musicUrl = 'https://api.kxzjoker.cn/api/163_music'
 const encodeKeyword = (keyword) => encodeURIComponent(keyword || '')
 
-// 带超时的 axios 实例：弱网下请求不会永久挂起，到点失败可被 catch/重试
-
-// 通用 GET 重试：弱网(尤其大陆访问东京)偶发丢包时，重试一次往往就成功
-
-// 单批歌曲详情（带重试），ids 为逗号串
-export const getSongsDetailChunk = (idsStr) => {
-  return getWithRetry(`song/detail?ids=${idsStr}`)
-}
+// 单批详情。调用者决定是否重试，取消后不再补发。
+export const getSongsDetailChunk = (idsStr, signal) =>
+  getWithRetry(`song/detail?ids=${idsStr}`, { signal })
 
 // song/detail 的 privileges 数组与 songs 平行返回，合并进歌曲对象，
 // 供列表标记 VIP(fee=1)/不可播(st<0)。返回 songs 数组。
@@ -25,68 +20,57 @@ export const mergePrivileges = (data) => {
   return songs
 }
 
-/**
- * 分批拉取歌曲详情，避免一个巨型请求在弱网上整体卡死。
- * @param {Array} trackIds  trackIds 数组（每项含 .id），保持原始顺序
- * @param {Function} onBatch (songs, fromIndex) => void  每批到达即回调用于增量渲染
- * @param {Number} batchSize 每批 ID 数量
- * @returns {Promise<Array>} 全部歌曲(按原顺序，失败的批次位置为占位 null 会被过滤)
- */
-export const getAllSongsBatched = async (trackIds, onBatch, batchSize = 50) => {
-  const ids = (trackIds || []).map(t => t.id)
-  const chunks = []
-  for (let i = 0; i < ids.length; i += batchSize) {
-    chunks.push({ start: i, ids: ids.slice(i, i + batchSize) })
-  }
-  const all = new Array(ids.length).fill(null)
-  const concurrency = 4
-  let nextIndex = 0
+// 上游可能乱序、遗漏歌曲。以请求 ID 对齐每个批次，明确返回缺失项。
+export function orderSongs(ids, data) {
+  const byId = new Map(mergePrivileges(data).filter(Boolean).map(s => [String(s.id), s]))
+  return ids.map(id => byId.get(String(id)) || null)
+}
 
-  const loadNextChunk = async () => {
-    while (nextIndex < chunks.length) {
-      const { start, ids: chunkIds } = chunks[nextIndex++]
+export async function getAllSongsBatched(trackIds, onBatch, { batchSize = 50, signal } = {}) {
+  const ids = trackIds.map(t => t.id)
+  const all = new Array(ids.length).fill(null)
+  let cursor = 0
+  const size = Math.max(1, Math.min(200, Math.floor(batchSize) || 50))
+  const worker = async () => {
+    while (cursor < ids.length && !signal?.aborted) {
+      const start = cursor
+      cursor += size
+      const batch = ids.slice(start, start + size)
+      let ordered = []
       try {
-        const result = await getSongsDetailChunk(chunkIds.join(','))
-        if (result.data && result.data.code == 200 && Array.isArray(result.data.songs)) {
-          const songs = mergePrivileges(result.data)
-          songs.forEach((song, idx) => { all[start + idx] = song })
-          if (typeof onBatch === 'function') onBatch(songs, start)
-        }
-      } catch (e) {
-        console.error(`[API] 歌曲详情第 ${start / batchSize + 1} 批加载失败:`, e)
+        const { data } = await getSongsDetailChunk(batch.join(','), signal)
+        if (data?.code === 200 && Array.isArray(data.songs)) ordered = orderSongs(batch, data)
+      } catch {
+        // 单批失败保留空位，其他批次继续。调用者根据 missingIds 决定是否写入。
       }
+      if (signal?.aborted) return
+      ordered.forEach((song, i) => { all[start + i] = song })
+      if (onBatch) onBatch(ordered.filter(Boolean), start, batch.length)
     }
   }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, chunks.length) }, loadNextChunk)
-  )
-  return all.filter(Boolean)
+  await Promise.all(Array.from({ length: Math.min(4, Math.ceil(ids.length / size)) }, worker))
+  return { songs: all.filter(Boolean), missingIds: ids.filter((id, i) => !all[i]) }
 }
 
-export const getAlbumInfo = (id) => {
-    return apiClient.get(`album?id=${id}`);
-}
-export const getPlayListInfo = (id) => {
-    return getWithRetry(`playlist/detail?id=${id}`)
-}
+export const getAlbumInfo = (id, signal) => apiClient.get(`album?id=${id}`, { signal })
+export const getPlayListInfo = (id, signal) => getWithRetry(`playlist/detail?id=${id}`, { signal })
 
 export const getAllSongs = (id) => {
     return getWithRetry(`song/detail?ids=${id}`)
 }
 
-export const getArtistTrend = (id) => {
-    return apiClient.get(`artists?id=${id}`)
+export const getArtistTrend = (id, signal) => {
+    return apiClient.get(`artists?id=${id}`, { signal })
 }
 
-export const getArtistAlbum = (id) => {
-    return apiClient.get(`artist/album?id=${id}`)
+export const getArtistAlbum = (id, signal) => {
+    return apiClient.get(`artist/album?id=${id}`, { signal })
 }
 
 // 获取歌曲播放URL - 调用后端统一接口（后端处理 VIP Cookie 和 fallback）
-export const getSongUrl = async (id) => {
+export const getSongUrl = async (id, signal) => {
     try {
-        const response = await apiClient.get(`api/music/url?id=${id}`)
+        const response = await apiClient.get(`api/music/url?id=${id}`, { signal })
         if (response.data && response.data.code === 200 && response.data.data?.url) {
             return {
                 data: {
@@ -109,14 +93,15 @@ export const getSongUrl = async (id) => {
             }
         }
     } catch (e) {
-        console.error('[API] 获取歌曲URL失败:', e)
+        if (signal?.aborted) throw e
+        return { data: { url: null, msg: t('common.networkError'), networkError: true } }
     }
     return { data: { url: null, msg: t('player.noUrl') } }
 }
 
 /////////////////////////search//////////////////////////
-export const searchSongs = (keyword, offset = 0, limit = 20) => {
-    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=1&offset=${offset}&limit=${limit}`)
+export const searchSongs = (keyword, offset = 0, limit = 20, signal) => {
+    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=1&offset=${offset}&limit=${limit}`, { signal })
 }
 
 // 获取单曲详情（包含封面）- 使用官方API（更可靠）
@@ -133,16 +118,16 @@ export const getSongDetailOfficial = async (songId) => {
         }
         return null;
     } catch (e) {
-        console.error('获取歌曲详情失败:', e);
+        console.warn('获取歌曲详情失败', e.response?.status || e.code);
         return null;
     }
 }
 
 // 批量获取歌曲详情（一次请求获取多首歌的封面）
-export const getSongsDetailBatch = async (songIds) => {
+export const getSongsDetailBatch = async (songIds, signal) => {
     try {
         const idsStr = songIds.join(',');
-        const response = await apiClient.get(`song/detail?ids=${idsStr}`);
+        const response = await apiClient.get(`song/detail?ids=${idsStr}`, { signal });
         if (response.data.songs) {
             return mergePrivileges(response.data).map(song => ({
                 ...song,
@@ -151,7 +136,7 @@ export const getSongsDetailBatch = async (songIds) => {
         }
         return [];
     } catch (e) {
-        console.error('批量获取歌曲详情失败:', e);
+        if (!signal?.aborted) console.warn('批量获取歌曲详情失败', e.response?.status);
         return [];
     }
 }
@@ -162,21 +147,21 @@ export const getSongDetail = async (songId) => {
         const response = await externalClient.get(`${musicUrl}?url=https://y.music.163.com/m/song?id=${songId}&level=standard&type=json`);
         return response.data;
     } catch (e) {
-        console.error('获取歌曲详情失败:', e);
+        console.warn('获取歌曲详情失败', e.response?.status || e.code);
         return null;
     }
 }
 
-export const searchAlbums = (keyword, offset = 0, limit = 20) => {
-    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=10&offset=${offset}&limit=${limit}`)
+export const searchAlbums = (keyword, offset = 0, limit = 20, signal) => {
+    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=10&offset=${offset}&limit=${limit}`, { signal })
 }
 
-export const searchArtists = (keyword, offset = 0, limit = 20) => {
-    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=100&offset=${offset}&limit=${limit}`)
+export const searchArtists = (keyword, offset = 0, limit = 20, signal) => {
+    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=100&offset=${offset}&limit=${limit}`, { signal })
 }
 
-export const searchLists = (keyword, offset = 0, limit = 20) => {
-    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=1000&offset=${offset}&limit=${limit}`)
+export const searchLists = (keyword, offset = 0, limit = 20, signal) => {
+    return apiClient.get(`search?keywords=${encodeKeyword(keyword)}&type=1000&offset=${offset}&limit=${limit}`, { signal })
 }
 
 export const getTrendList = () => {
@@ -188,6 +173,6 @@ export const getRank = () => {
 }
 
 // 获取歌词
-export const getLyric = (songId) => {
-    return apiClient.get(`lyric?id=${songId}`)
+export const getLyric = (songId, signal) => {
+    return apiClient.get(`lyric?id=${songId}`, { signal })
 }

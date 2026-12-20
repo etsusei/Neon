@@ -118,8 +118,9 @@
 </template>
 
 <script>
-import { updateProfile } from '../api/userApi'
-import { updateLocalToken } from '../utils/localAuth'
+import { getCurrentUser, updateProfile } from '../api/userApi'
+import { latestRequest } from '../utils/latestRequest'
+import { captureSession, isCurrentSession, setLocalSession, setLocalUser, localUser, clearLocalSession } from '../utils/localAuth'
 import { getNeteaseProfile, clearNeteaseLogin } from '../utils/neteaseAuth'
 import { ElMessage } from 'element-plus/es/components/message'
 import { LOCALES, setLocale } from '../i18n'
@@ -129,6 +130,7 @@ export default {
   data() {
     return {
       userInfo: {},
+      profileRequest: latestRequest(),
       newUsername: '',
       currentPassword: '',
       newPassword: '',
@@ -173,6 +175,9 @@ export default {
         return
       }
       
+      if (this.loading) return
+      const session = captureSession()
+      this.profileRequest.cancel()
       this.loading = true
       
       try {
@@ -189,21 +194,16 @@ export default {
         }
         
         const res = await updateProfile(data)
-        
+        if (!isCurrentSession(session, true)) return
         if (res.data.code === 200) {
-          // 改密码后服务端会让旧 token 全部失效，并给当前会话换发新 token
-          if (res.data.data && res.data.data.token) {
-            updateLocalToken(res.data.data.token)
-          }
+          const { token, user } = res.data.data || {}
+          this.userInfo = user || { ...this.userInfo, username: data.username || this.userInfo.username }
+          if (token) setLocalSession(token, this.userInfo)
+          else setLocalUser(this.userInfo)
           this.success = this.$t('settings.updated')
           this.currentPassword = ''
           this.newPassword = ''
-          
-          if (data.username) {
-            this.userInfo.username = data.username
-            localStorage.setItem('user_info', JSON.stringify(this.userInfo))
-            this.newUsername = ''
-          }
+          this.newUsername = ''
         } else {
           this.error = res.data.msg || this.$t('settings.updateFailed')
         }
@@ -214,34 +214,30 @@ export default {
       }
     },
     handleLogout() {
-      localStorage.removeItem('auth_token')
-      localStorage.removeItem('user_info')
+      clearLocalSession()
       clearNeteaseLogin()
       this.$router.push('/login')
       ElMessage.success(this.$t('settings.loggedOut'))
     }
   },
+  beforeUnmount() {
+    this.profileRequest.cancel()
+  },
   async mounted() {
     this.neteaseProfile = getNeteaseProfile()
-    this.hasLocal = !!localStorage.getItem('auth_token')
-
-    // 先从 localStorage 显示，然后从服务器获取最新信息
-    const stored = localStorage.getItem('user_info')
-    if (stored) {
-      this.userInfo = JSON.parse(stored)
-    }
-
-    // 从服务器获取最新用户信息（仅自建账号）
+    const session = captureSession()
+    this.hasLocal = !!session.token
+    this.userInfo = localUser.value || {}
     if (!this.hasLocal) return
+    const signal = this.profileRequest.begin()
     try {
-      const { getCurrentUser } = await import('../api/userApi')
-      const res = await getCurrentUser()
-      if (res.data.code === 200) {
+      const res = await getCurrentUser(signal)
+      if (!signal.aborted && isCurrentSession(session, true) && res.data.code === 200) {
         this.userInfo = res.data.data
-        localStorage.setItem('user_info', JSON.stringify(this.userInfo))
+        setLocalUser(this.userInfo)
       }
     } catch (err) {
-      console.error('获取用户信息失败:', err)
+      if (!signal.aborted) console.warn('获取用户信息失败', err.response?.status)
     }
   }
 }

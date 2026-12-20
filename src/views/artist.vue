@@ -1,6 +1,7 @@
 <template>
   <div class="artist-wrapper">
-    <detail-hero :loading="!artistName" :cover="imgCover" :title="artistName" round />
+    <button v-if="error" class="neon-btn neon-btn--secondary" @click="loadArtist">{{ $t('common.retry') }}</button>
+    <detail-hero v-else :loading="!artistName" :cover="imgCover" :title="artistName" round />
 
     <div class="artist-tabs neon-seg" role="tablist" :aria-label="$t('artist.tabsLabel')">
       <button
@@ -22,6 +23,7 @@
 <script>
 import Trending from "../components/trending.vue";
 import cover from "../components/cover.vue";
+import { latestRequest } from '../utils/latestRequest';
 import { getArtistTrend,getArtistAlbum} from "../api/neteaseApi";
 import { thumb } from "../utils/imgThumb";
 import DetailHero from "../components/DetailHero.vue";
@@ -34,10 +36,10 @@ export default {
   props:['artistId'],
   data() {
     return {
-      artistImg: "",
+      request: latestRequest(),
+      error: false,
       imgCover: "",
       artistName: "",
-      detail: "",
       trendSong:null,
       albums:null,
       activeTab: 'trending',
@@ -47,30 +49,36 @@ export default {
       ]
     };
   },
-  methods:{
-    getTrend(){
-      getArtistTrend(this.artistId).then((result)=>{
-        if(result.data.code=="200"){
-          this.imgCover=thumb(result.data.artist.img1v1Url, 500);
-          this.artistName=result.data.artist.name;
-          this.trendSong=result.data.hotSongs;
-        }
-      })
-    },
-    getAlbum(){
-      getArtistAlbum(this.artistId).then((result)=>{
-        if(result.data.code=="200"){
-          this.albums=result.data.hotAlbums || [];
-        }
-      }).catch(() => {
-        // 失败也结束骨架
-        this.albums = [];
-      })
-    }
+  watch: {
+    artistId: { immediate: true, handler: 'loadArtist' }
   },
-  mounted(){
-    this.getTrend();
-    this.getAlbum();
+  beforeUnmount() {
+    this.request.cancel();
+  },
+  methods: {
+    loadArtist() {
+      const signal = this.request.begin();
+      this.imgCover = this.artistName = '';
+      this.trendSong = this.albums = null;
+      this.error = false;
+      getArtistTrend(this.artistId, signal).then(({ data }) => {
+        if (signal.aborted) return;
+        if (Number(data.code) !== 200 || !data.artist) throw new Error('Missing artist');
+        this.imgCover = thumb(data.artist.img1v1Url, 500);
+        this.artistName = data.artist.name;
+        this.trendSong = data.hotSongs || [];
+      }).catch(() => {
+        if (!signal.aborted) {
+          this.error = true;
+          this.trendSong = [];
+        }
+      });
+      getArtistAlbum(this.artistId, signal).then(({ data }) => {
+        if (!signal.aborted) this.albums = data.hotAlbums || [];
+      }).catch(() => {
+        if (!signal.aborted) this.albums = [];
+      });
+    }
   }
 };
 </script>

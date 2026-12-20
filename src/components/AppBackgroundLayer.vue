@@ -8,18 +8,21 @@
       :cover-active="flowCoverActive"
       :glass-compositor="glassCompositorOn"
       @glass-failed="glassFailed = true"
+      @restored="glassFailed = false"
       @luminance="flowLuminance = $event"
     />
 
     <!-- 经典色块（设置里可选，three.js）：播放时盖在流动背景上面淡入淡出 -->
     <new-bg-alternative
-      v-if="bgStyle === 'classic'"
+      v-if="useClassic"
       ref="classicBackground"
       v-show="!isDarkMode || isPlayerExpanded"
       :visible="classicVisible"
       :cover-image="coverImage"
       @ready="applyBackgroundState"
       @palette-ready="classicReady = true"
+      @suspended="classicReady = false"
+      @render-failed="classicFailed = true"
       :style="{
         opacity: classicVisible ? 1 : 0,
         transition: 'opacity 0.8s ease-in-out'
@@ -71,6 +74,7 @@ export default {
       pauseTimer: null,
       // 经典色块第一次拿到封面色板之前不显示，否则会先闪一下默认色
       classicReady: false,
+      classicFailed: false,
       flowLuminance: null,
       flowBgIsDark: false,
       classicBgIsDark: false,
@@ -82,20 +86,23 @@ export default {
     bgStyle() {
       return this.$store.state.bgStyle;
     },
+    useClassic() {
+      return this.bgStyle === 'classic' && !this.classicFailed;
+    },
     // 合成器模式：面板玻璃画进流动背景的画布。经典色块是 three.js，盖在上面时仍走 backdrop-filter，
     // 此时流动背景也不能画面板，否则同一块面板会被折射两次
     glassCompositorOn() {
-      return !this.glassFailed && isLiquidGlassSupported() && this.bgStyle !== 'classic';
+      return !this.glassFailed && isLiquidGlassSupported() && !this.useClassic;
     },
     // 播放中或展开播放器、而且有封面：要显示封面颜色
     wantCover() {
       return Boolean(this.coverImage) && (this.isPlaying || this.isPlayerExpanded);
     },
     flowCoverActive() {
-      return this.bgStyle !== 'classic' && this.wantCover;
+      return !this.useClassic && this.wantCover;
     },
     classicVisible() {
-      return this.bgStyle === 'classic' && this.wantCover && this.classicReady;
+      return this.useClassic && this.wantCover && this.classicReady;
     },
     // 经典色块的亮度由它自己写进 store
     classicLuminance() {
@@ -123,6 +130,7 @@ export default {
     bgStyle() {
       // 新挂载的经典色块要重新取色，拿到之前先显示流动背景
       this.classicReady = false;
+      this.classicFailed = false;
       this.$nextTick(this.applyBackgroundState);
     },
     flowLuminance(lum) {
@@ -168,7 +176,7 @@ export default {
       clearTimeout(this.pauseTimer);
       const hidden = document.hidden;
       const flowNeeded = !hidden && (!this.isDarkMode || this.isPlayerExpanded) && !this.classicVisible;
-      const classicNeeded = !hidden && this.classicVisible;
+      const classicNeeded = !hidden && (!this.isDarkMode || this.isPlayerExpanded) && this.classicVisible;
       const flow = this.$refs.flowBackground;
       const classic = this.$refs.classicBackground;
       if (flowNeeded) flow?.resumeRendering();

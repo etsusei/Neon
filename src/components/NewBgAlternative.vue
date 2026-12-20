@@ -27,7 +27,7 @@ function colorFromHex(hex, fallback) {
 
 export default {
   name: 'NewBgAlternative',
-  emits: ['ready', 'palette-ready'],
+  emits: ['ready', 'palette-ready', 'suspended', 'render-failed'],
   props: {
     // Controls fade visibility while play/pause switches backgrounds.
     visible: {
@@ -78,6 +78,8 @@ export default {
       clock: null,
       animationId: null,
       isPaused: false,
+      contextLost: false,
+      coverRequest: null,
 
       // Target colors are lerped into uniforms for smooth track changes.
       targetColors: {
@@ -151,17 +153,26 @@ export default {
       }
     },
     coverImage(newCover, oldCover) {
-      if (newCover && newCover !== oldCover) {
-        this.extractAndApplyColors(newCover);
-      }
+      if (newCover === oldCover) return;
+      if (newCover) this.extractAndApplyColors(newCover);
+      else this.cancelCover();
     }
   },
   mounted() {
     this.$nextTick(() => {
       if (this.$refs.container) {
-        this.initThree();
-        this.applySettings();
-        this.animate();
+        try {
+          this.initThree();
+          this.applySettings();
+          this.animate();
+        } catch {
+          this.pauseRendering();
+          this.$emit('render-failed');
+          return;
+        }
+        const canvas = this.renderer.domElement;
+        canvas.addEventListener('webglcontextlost', this.onContextLost);
+        canvas.addEventListener('webglcontextrestored', this.onContextRestored);
         window.addEventListener('resize', this.onResize);
         // 本组件是异步加载的，父层挂载时的暂停调用会落空；就绪后交给父层重新决定是否渲染
         this.$emit('ready');
@@ -172,9 +183,8 @@ export default {
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.onResize);
-    if (this.animationId) {
-      cancelAnimationFrame(this.animationId);
-    }
+    this.cancelCover();
+    this.pauseRendering();
     if (this.mesh) {
       this.mesh.geometry.dispose();
     }
@@ -182,6 +192,8 @@ export default {
       this.material.dispose();
     }
     if (this.renderer) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
       this.renderer.dispose();
       if (this.renderer.domElement && this.renderer.domElement.parentNode) {
         this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
@@ -189,6 +201,18 @@ export default {
     }
   },
   methods: {
+    onContextLost(e) {
+      e.preventDefault();
+      this.contextLost = true;
+      if (this.animationId != null) cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+      this.$emit('suspended');
+    },
+    onContextRestored() {
+      this.contextLost = false;
+      if (this.paletteReady) this.$emit('palette-ready');
+      if (!this.isPaused) this.animate();
+    },
     initThree() {
       this.scene = markRaw(new THREE.Scene());
       this.camera = markRaw(new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
@@ -417,7 +441,7 @@ export default {
     },
 
     animate() {
-      if (this.isPaused) return;
+      if (this.isPaused || this.contextLost || !this.renderer) return;
 
       this.animationId = requestAnimationFrame(this.animate);
 
@@ -444,40 +468,41 @@ export default {
       }
     },
 
-    // Cover color extraction.
+    cancelCover() {
+      this.extractToken++;
+      if (this.coverRequest) {
+        this.coverRequest.onload = this.coverRequest.onerror = null;
+        this.coverRequest = null;
+      }
+    },
     extractAndApplyColors(imageUrl) {
-      // 快速切歌时只认最后一次请求，旧封面晚到不能覆盖新色板
-      const token = ++this.extractToken;
-      const img = new Image();
+      this.cancelCover();
+      const token = this.extractToken;
+      const img = this.coverRequest = markRaw(new Image());
       img.crossOrigin = 'anonymous';
+      const apply = colors => {
+        if (token !== this.extractToken) return;
+        this.coverRequest = null;
+        colors.forEach((color, i) => {
+          this.targetColors[`color${i + 1}`] = color;
+        });
+        if (this.isPaused || !this.paletteReady) this.snapColors();
+        this.markPaletteReady();
+        const luminance = getAverageLuminance(colors);
+        this.$store.commit('SetLyricDarkMode', luminance < 0.4);
+        this.$store.commit('SetMusicBgLuminance', luminance * 0.9);
+      };
+      // 失败时恢复组件原有默认色，而非沿用上一首的色板。
+      const fallback = () => apply(DEFAULT_COLORS.map(hex => new THREE.Color(hex)));
       img.onload = () => {
         if (token !== this.extractToken) return;
-        const colors = extractPaletteFromImage(img);
-
-        colors.forEach((color, index) => {
-          this.targetColors[`color${index + 1}`] = color;
-        });
-
-        // 正在显示时让渲染循环慢慢过渡到新色板（切歌）；
-        // 暂停中或第一次取色时直接到位并补画一帧，免得显示出来时还是停住的旧画面
-        if (this.isPaused || !this.paletteReady) {
-          this.snapColors();
+        try {
+          apply(extractPaletteFromImage(img));
+        } catch {
+          fallback();
         }
-        this.markPaletteReady();
-
-        // Estimate lyric contrast mode from the extracted palette.
-        const avgLuminance = getAverageLuminance(colors);
-        const isDarkBackground = avgLuminance < 0.4;
-        this.$store.commit('SetLyricDarkMode', isDarkBackground);
-        // 着色器把线性色值直接当 sRGB 输出，再叠了四周压暗，画面亮度约为色板均值的 0.9 倍
-        this.$store.commit('SetMusicBgLuminance', avgLuminance * 0.9);
       };
-      img.onerror = (error) => {
-        if (token !== this.extractToken) return;
-        console.error('[NewBgAlternative] Failed to load cover image:', error);
-        // 取色失败就用默认色板，不能让播放背景永远不出现
-        this.markPaletteReady();
-      };
+      img.onerror = fallback;
       img.src = imageUrl;
     },
 
@@ -485,7 +510,7 @@ export default {
       for (let i = 1; i <= 6; i++) {
         this.uniforms[`uColor${i}`].value.copy(this.targetColors[`color${i}`]);
       }
-      if (this.renderer && this.scene && this.camera) {
+      if (!this.contextLost && this.renderer && this.scene && this.camera) {
         this.renderer.render(this.scene, this.camera);
       }
     },
@@ -493,7 +518,7 @@ export default {
     markPaletteReady() {
       if (this.paletteReady) return;
       this.paletteReady = true;
-      this.$emit('palette-ready');
+      if (!this.contextLost) this.$emit('palette-ready');
     },
 
     // Render controls.
@@ -523,7 +548,7 @@ export default {
 
       // setSize 会清空绘制缓冲，必须立即补画一帧（无论是否暂停），
       // 否则窗口拖动期间会露出黑底来回闪
-      if (this.renderer && this.scene && this.camera) {
+      if (!this.contextLost && this.renderer && this.scene && this.camera) {
         this.renderer.render(this.scene, this.camera);
       }
     }

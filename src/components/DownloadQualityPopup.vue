@@ -66,7 +66,7 @@
           <div v-else class="fail-section">
             <div class="fail-icon"><i class="fa fa-exclamation-circle"></i></div>
             <template v-if="failInfo.type === 'mismatch'">
-              <div class="fail-title">{{ $t('dl.noResource', { label: requestedLabel }) }}</div>
+              <div class="fail-title">{{ $t(failInfo.unknown ? 'dl.unconfirmed' : 'dl.noResource', { label: requestedLabel }) }}</div>
               <div class="fail-desc">
                 {{ $t('dl.actualIs') }}<b>{{ actualLabel }}</b><br />
                 {{ $t('dl.reselectAsk') }}
@@ -80,7 +80,7 @@
             </template>
             <template v-else>
               <div class="fail-title">{{ $t('dl.failTitle') }}</div>
-              <div class="fail-desc">{{ $t('dl.failDesc') }}</div>
+              <div class="fail-desc">{{ $t(failInfo.reason === 'trial' ? 'dl.trial' : 'dl.failDesc') }}</div>
               <div class="fail-actions">
                 <button class="neon-btn neon-btn--secondary" @click="close">{{ $t('common.cancel') }}</button>
                 <button class="neon-btn neon-btn--primary" @click="failInfo = null">{{ $t('dl.reselect') }}</button>
@@ -93,30 +93,13 @@
     </transition>
   </teleport>
 
-  <!-- 直链下载进度：fetch 流式读取时浏览器下载栏不显示进度，自己画一个，弹窗关闭后仍常驻右下角 -->
-  <teleport to="body">
-    <div class="dl-progress-stack" v-if="activeDownloads.length">
-      <div v-for="d in activeDownloads" :key="d.key" class="dl-progress-item">
-        <div class="dl-progress-name" :title="d.filename">
-          <i class="fa" :class="d.done ? 'fa-check-circle' : 'fa-download'"></i>
-          <span>{{ d.filename }}</span>
-        </div>
-        <div class="dl-progress-bar">
-          <div
-            class="dl-progress-fill"
-            :class="{ indeterminate: d.percent == null && !d.done }"
-            :style="{ width: (d.done ? 100 : (d.percent == null ? 100 : d.percent)) + '%' }"
-          ></div>
-        </div>
-        <div class="dl-progress-meta">{{ d.metaText }}</div>
-      </div>
-    </div>
-  </teleport>
 </template>
 
 <script>
-import { baseUrl, apiClient } from '../api/http'
-import { ElMessage } from 'element-plus/es/components/message'
+import { apiClient } from '../api/http'
+import { startDownload } from '../api/downloads'
+import { latestRequest } from '../utils/latestRequest'
+import { captureSession, isCurrentSession } from '../utils/localAuth'
 import { t } from '../i18n'
 
 // 各音质挡位的完整名称（词典 key：dl.label.<level>）
@@ -135,15 +118,6 @@ const FORMAT_LEVELS = {
   mp3: ['standard', 'higher', 'exhigh'],
   flac: ['lossless', 'hires']
 }
-
-const formatBytes = (n) => {
-  if (typeof n !== 'number' || !isFinite(n)) return ''
-  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'
-  if (n >= 1024) return Math.round(n / 1024) + ' KB'
-  return n + ' B'
-}
-
-let downloadKeySeq = 0
 
 export default {
   name: 'DownloadQualityPopup',
@@ -182,11 +156,12 @@ export default {
       // 各音质挡位是否实际可下载(用 hires 挡位向后端探测一次得出)；null 表示未知，不做限制
       qualityMap: null,
       maxLevel: null,
-      // 进行中的直链下载，驱动右下角进度条
-      activeDownloads: []
+      probe: latestRequest(),
+      check: latestRequest()
     }
   },
   computed: {
+    visibleId() { return this.show && this.song?.id },
     currentLevels() {
       return this.levelsByFormat[this.selectedFormat] || []
     },
@@ -201,6 +176,7 @@ export default {
       if (!actual) return this.$t('dl.unknown')
       // 后端会尽量返回实际的音质等级，优先用它
       if (actual.level && LEVEL_LABELS[actual.level]) return levelLabel(actual.level)
+      if (actual.format === 'mp3' && !actual.br) return 'MP3'
       if (!actual.format) return this.$t('dl.unknown')
       if (actual.format === 'flac') return this.$t('dl.flacLossless')
       const kbps = actual.br ? Math.round(actual.br / 1000) : null
@@ -208,16 +184,23 @@ export default {
     }
   },
   watch: {
-    show(val) {
-      // 每次打开重置到选择视图，保留上次选的挡位
-      if (val) {
-        this.failInfo = null
-        this.checking = false
-        this.fetchQuality()
+    visibleId: {
+      immediate: true,
+      handler(id) {
+        this.cancelChecks()
+        this.qualityMap = this.maxLevel = null
+        if (id) this.fetchQuality()
       }
     }
   },
+  beforeUnmount() { this.cancelChecks() },
   methods: {
+    cancelChecks() {
+      this.probe.cancel()
+      this.check.cancel()
+      this.checking = false
+      this.failInfo = null
+    },
     isLevelAvailable(level) {
       // 详情还没拿到(或拿失败)时不做限制，保持原有流程
       if (!this.qualityMap) return true
@@ -232,18 +215,20 @@ export default {
       this.maxLevel = null
       if (!this.song || !this.song.id) return
       const songId = this.song.id
+      const signal = this.probe.begin()
       try {
         // 用最高挡位(hires)向后端探测一次，actual 即服务器实际能解析到的最高音质。
         // 不能用 song/detail 的 sq/hr 字段：那只说明资源存在，账号无权限时实际拿不到，
         // 会出现"显示有 FLAC 但下载时说最高 320k"的不一致。
         // 后端按 歌曲+挡位 缓存解析结果，用户之后按最高挡位下载时会直接命中。
-        const res = await apiClient.get(`api/music/download/check?id=${songId}&level=hires`)
+        const res = await apiClient.get(`api/music/download/check?id=${songId}&level=hires`, { signal })
         const data = res.data && res.data.data
         // 弹窗可能已经关掉或换了歌，丢弃过期结果
-        if (!this.song || this.song.id !== songId) return
+        if (signal.aborted || this.visibleId !== songId || this.checking) return
         if (!(res.data.code === 200 && data && data.available)) return
-        const max = this.resolveActualLevel(data.actual)
-        if (!max) return
+        if (data.matched == null) return
+        const max = data.actual?.inferred || data.actual?.level
+        if (!LEVEL_ORDER.includes(max)) return
         // maxRank 之后(音质更低)的挡位都可下载，之前(音质更高)的都拿不到
         const maxRank = LEVEL_ORDER.indexOf(max)
         const map = {}
@@ -253,20 +238,8 @@ export default {
         this.ensureSelectable()
       } catch (e) {
         // 探测失败就不展示最高音质，也不限制选择
-        console.warn('获取歌曲音质信息失败:', e)
+        if (!signal.aborted) console.warn('获取歌曲音质信息失败', e.response?.status)
       }
-    },
-    // 把后端返回的实际资源信息归一成挡位：优先用 level 字段，缺失时按格式/码率推断
-    resolveActualLevel(actual) {
-      if (!actual) return null
-      if (actual.level && LEVEL_LABELS[actual.level]) return actual.level
-      if (actual.format === 'flac') return 'lossless'
-      if (actual.format === 'mp3') {
-        if (!actual.br || actual.br >= 300000) return 'exhigh'
-        if (actual.br >= 180000) return 'higher'
-        return 'standard'
-      }
-      return null
     },
     // 当前选中的格式/挡位没有资源时，自动落到可用的最高挡位
     ensureSelectable() {
@@ -284,140 +257,56 @@ export default {
     },
     selectLevel(opt) {
       if (!this.isLevelAvailable(opt.level)) return
+      this.check.cancel()
+      this.checking = false
       this.selectedLevel = opt.level
     },
     switchFormat(key) {
       if (this.selectedFormat === key || !this.isFormatAvailable(key)) return
+      this.check.cancel()
+      this.checking = false
       this.selectedFormat = key
       this.selectedLevel = key === 'flac' ? 'lossless' : 'exhigh'
       this.ensureSelectable()
     },
     async confirmDownload() {
-      if (!this.song || this.checking) return
+      if (!this.visibleId || this.checking) return
+      this.probe.cancel()
+      const signal = this.check.begin()
+      const song = { ...this.song }
+      const level = this.selectedLevel
+      const session = captureSession()
       this.checking = true
       try {
-        const res = await apiClient.get(
-          `api/music/download/check?id=${this.song.id}&level=${this.selectedLevel}`
-        )
-        const data = res.data && res.data.data
-        if (res.data.code === 200 && data && data.available) {
-          if (data.matched) {
-            this.triggerDownload()
-            ElMessage.success(this.$t('dl.started'))
-            this.close()
-          } else {
-            // 有资源但音质不满足所选挡位，询问是否重选
-            this.failInfo = { type: 'mismatch', actual: data.actual }
-          }
-        } else {
-          this.failInfo = { type: 'unavailable' }
+        const { data: response } = await apiClient.get('api/music/download/check', {
+          params: { id: song.id, level }, signal
+        })
+        if (signal.aborted || this.visibleId !== song.id || this.selectedLevel !== level ||
+            !isCurrentSession(session, true)) return
+        const data = response.data
+        if (response.code !== 200 || !data?.available) {
+          this.failInfo = { type: 'unavailable', reason: data?.reason }
+          return
         }
-      } catch (err) {
-        console.error('Download check error:', err)
-        this.failInfo = { type: 'unavailable' }
+        const task = { song, level, session, url: data.url, actual: data.actual }
+        if (data.matched === true) this.beginDownload(task)
+        else this.failInfo = { type: 'mismatch', unknown: data.matched == null, actual: data.actual, task }
+      } catch {
+        if (!signal.aborted) this.failInfo = { type: 'unavailable' }
       } finally {
-        this.checking = false
+        if (!signal.aborted) this.checking = false
       }
     },
     downloadAnyway() {
-      this.triggerDownload()
-      ElMessage.success(this.$t('dl.started'))
+      if (this.failInfo?.task) this.beginDownload(this.failInfo.task)
+    },
+    beginDownload(task) {
+      if (task.song.id !== this.visibleId || task.level !== this.selectedLevel) return
+      startDownload(task)
       this.close()
     },
-    async triggerDownload() {
-      const filename = this.song.artist
-        ? `${this.song.name} - ${this.song.artist}`
-        : `${this.song.name}`
-      const query = `id=${this.song.id}&level=${this.selectedLevel}`
-
-      // 优先直连网易 CDN 下载：音频不经过服务器中转。
-      // 服务器部署在海外时回国带宽极小(几 KB/s)，而网易 CDN 对国内用户是本地网络，
-      // 且返回 access-control-allow-origin: *，可以直接 fetch 成 blob 保存。
-      try {
-        const res = await apiClient.get(`api/music/download/url?${query}`)
-        const data = res.data && res.data.data
-        if (res.data.code === 200 && data && data.url) {
-          const ext = data.format === 'flac' ? 'flac' : 'mp3'
-          await this.saveFromUrl(data.url, `${filename}.${ext}`)
-          return
-        }
-      } catch (err) {
-        console.warn('直链下载失败，回退服务器代理下载:', err)
-      }
-
-      // 回退：服务器代理下载，用隐藏 iframe 触发，避免页面跳转
-      const downloadUrl = `${baseUrl}api/music/download?${query}&name=${encodeURIComponent(filename)}`
-      const iframe = document.createElement('iframe')
-      iframe.style.display = 'none'
-      iframe.src = downloadUrl
-      document.body.appendChild(iframe)
-      setTimeout(() => {
-        document.body.removeChild(iframe)
-      }, 8000)
-    },
-    // 流式拉取并显示进度：网易 CDN 带 access-control-expose-headers: *，content-length 可读
-    async saveFromUrl(url, filename) {
-      const entry = {
-        key: ++downloadKeySeq,
-        filename,
-        percent: null,
-        metaText: this.$t('dl.connecting'),
-        done: false
-      }
-      this.activeDownloads.push(entry)
-      const removeEntry = (delay = 0) => {
-        setTimeout(() => {
-          const i = this.activeDownloads.indexOf(entry)
-          if (i !== -1) this.activeDownloads.splice(i, 1)
-        }, delay)
-      }
-
-      try {
-        const resp = await fetch(url)
-        if (!resp.ok) throw new Error(`fetch failed: ${resp.status}`)
-
-        const total = Number(resp.headers.get('content-length')) || 0
-        const reader = resp.body.getReader()
-        const chunks = []
-        let received = 0
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          chunks.push(value)
-          received += value.length
-          if (total) {
-            entry.percent = Math.min(100, Math.round((received / total) * 100))
-            entry.metaText = `${formatBytes(received)} / ${formatBytes(total)}`
-          } else {
-            entry.metaText = formatBytes(received)
-          }
-        }
-
-        const blob = new Blob(chunks, {
-          type: filename.endsWith('.flac') ? 'audio/flac' : 'audio/mpeg'
-        })
-        const objectUrl = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = objectUrl
-        a.download = filename
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 10000)
-
-        entry.done = true
-        entry.percent = 100
-        entry.metaText = this.$t('dl.done', { size: formatBytes(received) })
-        removeEntry(3000)
-      } catch (err) {
-        // 失败就撤掉进度条，由调用方回退到服务器代理下载
-        removeEntry()
-        throw err
-      }
-    },
     close() {
-      this.failInfo = null
-      this.checking = false
+      this.cancelChecks()
       this.$emit('close')
     }
   }
@@ -753,82 +642,5 @@ export default {
   .select-section {
     padding: 4px 12px 16px;
   }
-}
-</style>
-
-<!-- 下载进度卡 teleport 到 body，不能用 scoped；L3 浮层 -->
-<style lang="scss">
-.dl-progress-stack {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 300;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 280px;
-  max-width: calc(100vw - 32px);
-}
-
-.dl-progress-item {
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--glass-l3);
-  backdrop-filter: blur(24px) saturate(1.1);
-  -webkit-backdrop-filter: blur(24px) saturate(1.1);
-  box-shadow: var(--glass-l3-shadow), inset 0 1px 0 var(--glass-l3-shine), inset 0 0 0 1px var(--hair);
-  font-size: 12px;
-  color: var(--ink-1);
-}
-
-.dl-progress-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  font-size: 13px;
-
-  i {
-    color: var(--ink-3);
-    flex-shrink: 0;
-  }
-
-  span {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
-.dl-progress-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--hair);
-  overflow: hidden;
-}
-
-.dl-progress-fill {
-  height: 100%;
-  border-radius: 2px;
-  background: var(--ink-1);
-  transition: width 0.25s var(--ease);
-
-  // 拿不到 content-length 时的不确定态：滚动光带
-  &.indeterminate {
-    background: linear-gradient(90deg, var(--hair), var(--ink-2), var(--hair));
-    background-size: 200% 100%;
-    animation: dl-indeterminate 1.2s linear infinite;
-  }
-}
-
-@keyframes dl-indeterminate {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-
-.dl-progress-meta {
-  margin-top: 6px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
 }
 </style>

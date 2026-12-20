@@ -1,7 +1,7 @@
 const path = require('path')
 
 module.exports = {
-    publicPath: '/',  // Zeabur 部署使用根目录
+    publicPath: process.env.VUE_APP_PUBLIC_PATH || '/',
     outputDir: 'dist',
     assetsDir: 'assets',
     productionSourceMap: false,  // 生产环境不生成 source map，减小体积
@@ -30,14 +30,7 @@ module.exports = {
             .set('@primeuix/styles', path.resolve(__dirname, 'node_modules/@primeuix/styles/dist'))
             .set('@primeuix/utils', path.resolve(__dirname, 'node_modules/@primeuix/utils/dist'))
 
-        // 经典播放背景（three.js，约 600KB）只有在设置里选了才需要：不参与空闲预取，
-        // 默认用户不会为它花带宽
-        if (config.plugins.has('prefetch')) {
-            config.plugin('prefetch').tap(options => {
-                options[0] = options[0] || {}
-                options[0].fileBlacklist = (options[0].fileBlacklist || [/\.map$/, /hot-update\.js$/]).concat([/bg-classic/])
-                return options
-            })
-        }
+        // 路由、管理后台及经典背景都按需加载，避免空闲时预取所有分包。
+        config.plugins.delete('prefetch')
     }
 }

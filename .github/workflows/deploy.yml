@@ -25,13 +25,19 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
+      - run: npm run lint -- --no-fix
+      - run: npm test
+
       - name: Build
+        env:
+          VUE_APP_PAGES: '1'
+          VUE_APP_PUBLIC_PATH: /${{ github.event.repository.name }}/
         run: npm run build
 
       - name: Upload artifact

@@ -29,12 +29,15 @@ export function registerGlassPanel(el, { open = '' } = {}) {
 // 面板的实际不透明度 = 自身和所有上层元素 opacity 的乘积。
 // 沉浸歌词、手机端展开播放器时，界面是靠外层容器 opacity 渐变到 0 隐藏的（面板尺寸不变），
 // 合成器要按这个值画玻璃，否则 DOM 淡出了、背景里的折射还留着；过渡中也能同步渐隐
-function effectiveOpacity(el) {
+function effectiveOpacity(el, opacity) {
   let a = 1
   for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
-    const cs = getComputedStyle(n)
-    if (cs.visibility === 'hidden') return 0
-    a *= parseFloat(cs.opacity)
+    // 共享父元素只读一次。缓存仅存活一帧，淡入和悬停仍逐帧同步。
+    if (!opacity.has(n)) {
+      const cs = getComputedStyle(n)
+      opacity.set(n, cs.visibility === 'hidden' ? 0 : parseFloat(cs.opacity))
+    }
+    a *= opacity.get(n)
     if (a < 0.01) return 0
   }
   return a
@@ -46,15 +49,17 @@ const GLASS_FADE_LEAD = 0.31
 const glassAlpha = a => Math.min(1, Math.max(0, (a - GLASS_FADE_LEAD) / (1 - GLASS_FADE_LEAD)))
 
 // 当前可见面板在视口里的几何（CSS 像素）。每个渲染帧读一次：面板会随窗口、路由、悬停缩放、淡入淡出变化
-export function getGlassPanels() {
+export function getGlassPanels(limit = Infinity) {
+  const opacity = new Map()
   const out = []
   for (const p of panels) {
     if (!p.el.isConnected) continue
     const r = p.el.getBoundingClientRect()
     if (r.width < 1 || r.height < 1) continue
-    const alpha = glassAlpha(effectiveOpacity(p.el))
+    const alpha = glassAlpha(effectiveOpacity(p.el, opacity))
     if (alpha <= 0) continue
     out.push({ x: r.left, y: r.top, w: r.width, h: r.height, radius: Math.min(p.radius, r.width / 2, r.height / 2), open: p.open, alpha })
+    if (out.length === limit) break
   }
   return out
 }

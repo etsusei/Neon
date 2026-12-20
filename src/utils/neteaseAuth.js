@@ -6,7 +6,7 @@ const PROFILE_KEY = 'netease_profile'
 
 export const getNeteaseCookie = () => localStorage.getItem(COOKIE_KEY) || ''
 
-export const isNeteaseLoggedIn = () => getNeteaseCookie().includes('MUSIC_U')
+export const isNeteaseLoggedIn = () => /(?:^|;\s*)MUSIC_U=[^;\s]+/.test(getNeteaseCookie())
 
 export const getNeteaseProfile = () => {
   try {
