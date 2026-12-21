@@ -152,10 +152,19 @@ vec3 spectralAt(vec2 uv) {
   vec3 m = texture2D(uMask, uv).rgb;
   float spot = texture2D(uMask2, uv).r;
   float g = uGrad * 0.25 * (uv.x - uv.y);
-  vec3 col = spectral(0.0, g);
-  col = mix(col, spectral(1.0, g), m.r);
-  col = mix(col, spectral(2.0, g), m.g);
-  col = mix(col, spectral(3.0, g), m.b);
+  // 遮罩内部大部分像素只有一层颜色。只在有贡献时计算昂贵的 OKLCH 转换。
+  vec3 col = vec3(0.0);
+  if (spot < 1.0) {
+    if (m.b < 1.0) {
+      if (m.g < 1.0) {
+        if (m.r < 1.0) col = spectral(0.0, g);
+        if (m.r > 0.0) col = mix(col, spectral(1.0, g), m.r);
+      }
+      if (m.g > 0.0) col = mix(col, spectral(2.0, g), m.g);
+    }
+    if (m.b > 0.0) col = mix(col, spectral(3.0, g), m.b);
+  }
+  if (spot <= 0.0) return col;
   vec3 sc = spectral(4.0, g);
   sc += (1.0 - sc) * uLift;
   return mix(col, sc, spot);

@@ -179,6 +179,7 @@ import {
   getLocalTokenState,
   setLocalSession
 } from '../utils/localAuth'
+import { readLoginReturn } from '../utils/loginReturn'
 import QRCode from 'qrcode'
 import CoverFlowBackground from '../components/CoverFlowBackground.vue'
 import LiquidCard from '../components/LiquidCard.vue'
@@ -239,7 +240,21 @@ export default {
       }
     }
   },
+  watch: {
+    // 在 Hash 路由中，受保护的地址可能跳回同一个登录组件，mounted 不会再触发。
+    $route(to) {
+      if (to.name === 'Login') this.applyLoginContext()
+    }
+  },
   methods: {
+    applyLoginContext() {
+      const pending = readLoginReturn()
+      if (pending?.forceAccount) {
+        this.switchMode('account')
+        this.showAdminDialog = /^\/admin(?:[/?#]|$)/i.test(pending.path)
+      }
+      return pending?.forceAccount
+    },
     scheduleViewportSync() {
       if (this.viewportFrame) cancelAnimationFrame(this.viewportFrame)
       this.viewportFrame = requestAnimationFrame(() => {
@@ -291,7 +306,7 @@ export default {
           return
         }
         setLocalSession(token, user)
-        this.$router.replace(this.safeLoginRedirect(admin ? '/admin' : '/'))
+        this.finishLogin(admin ? '/admin' : '/')
       } catch (err) {
         if (!signal.aborted) this[error] = err.response?.data?.msg || this.$t('common.networkError')
       } finally {
@@ -309,17 +324,10 @@ export default {
       this.adminError = ''
       if (this.loginMode === 'netease' && !this.showManualCookie) this.startNeteaseLogin()
     },
-    safeLoginRedirect(fallback) {
-      const redirect = this.$route.query.redirect
-      if (
-        typeof redirect === 'string' &&
-        redirect.startsWith('/') &&
-        !redirect.startsWith('//') &&
-        !redirect.startsWith('/login')
-      ) {
-        return redirect
-      }
-      return fallback
+    finishLogin(fallback) {
+      const target = readLoginReturn()?.path || fallback
+      const { path, query, hash } = this.$router.resolve(target)
+      this.$router.replace({ path, query, hash, state: { neonLogin: null } })
     },
     // ========== 网易云扫码登录 ==========
     switchMode(mode) {
@@ -440,7 +448,7 @@ export default {
           nickname: profile.nickname,
           avatarUrl: profile.avatarUrl
         })
-        this.$router.push('/')
+        this.finishLogin('/')
       } catch (err) {
         if (signal.aborted) return
         this.qrStatus = 'expired'
@@ -470,16 +478,7 @@ export default {
     }
   },
   mounted() {
-    const forceAccountLogin = this.$route.query.mode === 'account'
-    if (forceAccountLogin) this.loginMode = 'account'
-    if (
-      forceAccountLogin &&
-      typeof this.$route.query.redirect === 'string' &&
-      this.$route.query.redirect.startsWith('/admin')
-    ) {
-      this.showAdminDialog = true
-    }
-
+    const forceAccountLogin = this.applyLoginContext()
     const tokenState = getLocalTokenState()
     if (tokenState.status === 'expired' || tokenState.status === 'invalid') {
       clearLocalSession()

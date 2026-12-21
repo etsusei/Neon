@@ -11,6 +11,7 @@ import {
   isCurrentSession,
   getLocalTokenState
 } from '../utils/localAuth'
+import { loginLocation } from '../utils/loginReturn'
 
 const routes = [
   {
@@ -107,14 +108,21 @@ const router = createRouter({
 })
 
 let lastExpiryNoticeAt = 0
+let expiryNoticePending = false
 
-const loginLocation = redirect => ({
-  name: 'Login',
-  query: {
-    reason: 'expired',
-    mode: 'account',
-    redirect
-  }
+// 等登录页挂载后再显示提示，避免 WebKit 在旧布局销毁时测量消息的高度。
+router.afterEach((to, from, failure) => {
+  if (failure || !expiryNoticePending) return
+  expiryNoticePending = false
+  if (to.name !== 'Login') return
+  requestAnimationFrame(() => {
+    if (router.currentRoute.value.name !== 'Login') return
+    const now = Date.now()
+    if (now - lastExpiryNoticeAt > 3000) {
+      lastExpiryNoticeAt = now
+      ElMessage.warning(t('login.expired'))
+    }
+  })
 })
 
 const beginLocalRelogin = ({ redirect, navigate = true } = {}) => {
@@ -125,12 +133,7 @@ const beginLocalRelogin = ({ redirect, navigate = true } = {}) => {
 
   clearLocalSession()
 
-  const now = Date.now()
-  if (now - lastExpiryNoticeAt > 3000) {
-    lastExpiryNoticeAt = now
-    ElMessage.warning(t('login.expired'))
-  }
-
+  expiryNoticePending = currentRoute.name !== 'Login'
   const target = loginLocation(returnPath)
   if (navigate && currentRoute.name !== 'Login') {
     router.replace(target)
@@ -142,10 +145,13 @@ setLocalAuthFailureHandler(() => beginLocalRelogin())
 
 // 路由守卫
 router.beforeEach(async (to, from, next) => {
-  // 登录页不需要认证
   if (to.name === 'Login') {
-    next()
-    return
+    // 兼容旧链接。用干净地址替换当前历史条目，刷新和后退都不会再次显示查询参数。
+    if (Object.keys(to.query).length || to.hash) {
+      const forceAccount = to.query.mode === 'account' || to.query.reason === 'expired'
+      return next(loginLocation(to.query.redirect, forceAccount))
+    }
+    return next()
   }
 
   const tokenState = getLocalTokenState()

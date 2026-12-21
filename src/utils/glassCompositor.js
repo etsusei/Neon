@@ -1,3 +1,4 @@
+import { buildEdgeMap, straightEdgeShader, blurTaps, weightSum } from './glassKernel'
 import { createProgram } from './glProgram'
 import { getGlassOptics } from './liquidGlass'
 import { getGlassPanels } from './glassPanels'
@@ -59,6 +60,8 @@ vec3 sdgBox(vec2 p, vec4 s, float r) {
   vec2 grad = g > 0.0 ? q / max(l, 1e-5) : (w.x > w.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
   return vec3((g > 0.0 ? l : g) - rr, sg * grad);
 }
+
+${straightEdgeShader}
 
 float sdBox(vec2 p, vec4 s, float r) { return sdgBox(p, s, r).x; }
 
@@ -130,27 +133,25 @@ void main() {
     // 面板中间：没有折射，背景平滑，只做饱和度
     glass = saturateColor(base);
   } else {
-    // 边缘一圈：折射后的画面做高斯模糊（13 个采样点）
-    vec3 acc = vec3(0.0);
-    float wIn = 0.0;
-    float wAll = 0.0;
-    for (int k = 0; k < 13; k++) {
-      vec2 o;
-      if (k == 0) o = vec2(0.0);
-      else if (k < 5) { float a = float(k - 1) * 1.5707963; o = vec2(cos(a), sin(a)) * 0.95; }
-      else if (k < 9) { float a = float(k - 5) * 1.5707963 + 0.7853982; o = vec2(cos(a), sin(a)) * 1.35; }
-      else { float a = float(k - 9) * 1.5707963; o = vec2(cos(a), sin(a)) * 2.1; }
-      vec2 q = p + o * uFrost;
-      float w = exp(-0.5 * dot(o, o));
-      wAll += w;
-      // 落到面板外的采样：滤镜里是透明，最后由未折射的原图补上
-      if (q.x < box.x || q.x > box.z || q.y < box.y || q.y > box.w) continue;
-      vec2 src = mirrorInto(q + displacement(q, shape, rad), box);
-      acc += scene(src) * w;
-      wIn += w;
+    // 一整圈采样都落在同一条直边上时，才复用缓存。圆角、对角线和开放边仍逐点折射。
+    vec2 halfSize = (shape.zw - shape.xy) * 0.5;
+    vec2 rel = p - (shape.xy + shape.zw) * 0.5;
+    vec2 dist = halfSize - abs(rel);
+    float reach = 2.1 * uFrost + 0.01;
+    bool xEdge = dist.x < dist.y;
+    bool straight = depth >= uEdgeParams.x
+      && max(dist.x, dist.y) > max(rad, depth + reach) + reach
+      && abs(xEdge ? rel.x : rel.y) > reach
+      && all(greaterThanEqual(min(p - box.xy, box.zw - p), vec2(reach)));
+    if (straight) {
+      vec2 inward = xEdge ? vec2(-sign(rel.x), 0.0) : vec2(0.0, -sign(rel.y));
+      glass = saturateColor(straightGlass(p, depth, inward, box));
+    } else {
+      vec3 acc = vec3(0.0);
+      float wIn = 0.0;
+      ${blurTaps}
+      glass = saturateColor(acc / ${weightSum} + base * (1.0 - wIn / ${weightSum}));
     }
-    vec3 blurred = acc / wAll;
-    glass = saturateColor(blurred + base * (1.0 - wIn / wAll));
   }
   gl_FragColor = vec4(mix(grained, glass, cover), 1.0);
 }`
@@ -183,6 +184,19 @@ function makeTarget(gl, w, h) {
   return { tex, fbo, w, h }
 }
 
+// CSS 坐标以左上为原点，WebGL 以左下为原点。为缩放、滤镜和亚像素插值留出缓冲。
+export function visibleBounds(rect, w, h, viewportWidth, viewportHeight) {
+  if (!rect.width || !rect.height) return null
+  const pad = 24
+  const sx = w / rect.width, sy = h / rect.height
+  const left = Math.max(0, Math.floor((-rect.left - pad) * sx))
+  const right = Math.min(w, Math.ceil((viewportWidth - rect.left + pad) * sx))
+  const top = Math.max(0, Math.floor((-rect.top - pad) * sy))
+  const bottom = Math.min(h, Math.ceil((viewportHeight - rect.top + pad) * sy))
+  if ((left === 0 && right === w && top === 0 && bottom === h) || right <= left || bottom <= top) return null
+  return [left, h - bottom, right - left, bottom - top]
+}
+
 export default class GlassCompositor {
   constructor(gl, opticsOverrides = { chromaticAberration: 0 }) {
     this.gl = gl
@@ -193,7 +207,7 @@ export default class GlassCompositor {
     this.shape = new Float32Array(MAX_PANELS * 4)
     this.rad = new Float32Array(MAX_PANELS)
     this.alpha = new Float32Array(MAX_PANELS)
-    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat', 'uGrain'])
+    this.comp = program(gl, COMPOSITE_FRAG, ['uScene', 'uLut', 'uEdgeMap', 'uEdgeParams', 'uCanvas', 'uCount', 'uBox', 'uShape', 'uRad', 'uAlpha', 'uBezel', 'uOffset', 'uFrost', 'uSat', 'uGrain'])
     this.quad = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
@@ -209,6 +223,18 @@ export default class GlassCompositor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, optics.lutNorm.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
 
+    // 与原位移 LUT 一起初始化。桌面端 4096 × 4 × 4 = 64 KiB。
+    const edge = buildEdgeMap(optics, Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)))
+    this.edgeMap = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, this.edgeMap)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, edge.width, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, edge.pixels)
+    gl.useProgram(this.comp.p)
+    gl.uniform4f(this.comp.u.uEdgeParams, edge.first, edge.scale, edge.bias, edge.range)
+    gl.uniform1i(this.comp.u.uEdgeMap, 2)
     this.scene = null
   }
 
@@ -266,6 +292,8 @@ export default class GlassCompositor {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.lut)
     gl.uniform1i(u.uLut, 1)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.edgeMap)
     gl.uniform4f(u.uCanvas, rect.left, rect.top, rect.width, rect.height)
     gl.uniform1i(u.uCount, panels.length)
     gl.uniform4fv(u.uBox, box)
@@ -277,8 +305,18 @@ export default class GlassCompositor {
     gl.uniform1f(u.uFrost, opts.frost)
     gl.uniform1f(u.uSat, opts.saturation)
     gl.uniform1f(u.uGrain, grain)
-    this.drawQuad()
-    gl.activeTexture(gl.TEXTURE0)
+    // 画布有 1.25 倍出血。只裁最后合成，离屏场景仍保留完整纹理供折射采样。
+    const clip = visibleBounds(rect, canvasEl.width, canvasEl.height, window.innerWidth, window.innerHeight)
+    if (clip) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(...clip)
+    }
+    try {
+      this.drawQuad()
+    } finally {
+      if (clip) gl.disable(gl.SCISSOR_TEST)
+      gl.activeTexture(gl.TEXTURE0)
+    }
   }
 
   disposeTargets() {
@@ -290,6 +328,7 @@ export default class GlassCompositor {
   dispose() {
     const gl = this.gl
     this.disposeTargets()
+    gl.deleteTexture(this.edgeMap)
     gl.deleteTexture(this.lut)
     gl.deleteBuffer(this.quad)
     gl.deleteProgram(this.comp.p)

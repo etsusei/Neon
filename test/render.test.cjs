@@ -115,3 +115,93 @@ test('高光优化保持原始 RGBA 字节', () => {
     remove()
   }
 })
+
+test('折射缓存为 64 KiB，七种采样深度与逐点折射的偏差小于 0.035 CSS 像素', () => {
+  const { load } = harness()
+  const optics = load('utils/liquidGlass').getGlassOptics()
+  const { buildEdgeMap } = load('utils/glassKernel')
+  const { pixels, width, first, scale, bias, range } = buildEdgeMap(optics)
+  assert.equal(pixels.byteLength, 65536)
+  const { bezelWidth, frost } = optics.opts
+  const lut = Array.from(optics.lutNorm, value => Math.round(value * 255))
+  function reference(distance) {
+    const pos = Math.min(1, distance / bezelWidth) * (lut.length - 1)
+    const a = Math.floor(pos), b = Math.ceil(pos)
+    const magnitude = lut[a] + (pos - a) * (lut[b] - lut[a])
+    return Math.abs(distance - magnitude * optics.offsetScale / 255)
+  }
+  function read(column, k) {
+    const i = (Math.floor(k / 4) * 2 * width + column) * 4 + k % 4
+    return (pixels[i] * 256 + pixels[i + 4 * width]) * range / 65535
+  }
+  const offsets = [0, 0.95, -0.95, 1.35 / Math.SQRT2, -1.35 / Math.SQRT2, 2.1, -2.1]
+  let maxError = 0
+  for (let i = 0; i <= 10000; i++) {
+    const depth = first + (bezelWidth + 3 * frost - first) * i / 10000
+    const x = Math.min(width - 1, Math.max(0, (depth - first) * scale * width + bias * width - 0.5))
+    const a = Math.floor(x), b = Math.ceil(x)
+    offsets.forEach((offset, k) => {
+      const cached = read(a, k) + (x - a) * (read(b, k) - read(a, k))
+      maxError = Math.max(maxError, Math.abs(cached - reference(depth + offset * frost)))
+    })
+  }
+  assert(maxError < 0.035, '最大坐标偏差 ' + maxError)
+})
+
+test('只裁剪屏幕外出血，非整数缩放和非对称偏移下也覆盖整个视口', () => {
+  const { visibleBounds } = harness().load('utils/glassCompositor')
+  assert.deepEqual(visibleBounds({ left: -240, top: -135, width: 2400, height: 1350 },
+    2400, 1350, 1920, 1080), [216, 111, 1968, 1128])
+  assert.equal(visibleBounds({ left: 0, top: 0, width: 300, height: 200 }, 600, 400, 300, 200), null)
+  const rect = { left: -48.75, top: -146.5, width: 487.5, height: 1055 }
+  const [x, y, w, h] = visibleBounds(rect, 488, 1055, 390, 844)
+  assert(x >= 0 && x + w <= 488 && y >= 0 && y + h <= 1055)
+  assert(x * rect.width / 488 + rect.left <= 0)
+  assert((x + w) * rect.width / 488 + rect.left >= 390)
+  assert(1055 - y - h + rect.top <= 0)
+  assert(1055 - y + rect.top >= 844)
+})
+
+test('经典背景只分配一次离屏目标，缩放时复用，失败后恢复原生绘制', () => {
+  const created = [], rendered = [], events = []
+  let released = 0
+  class Compositor {
+    constructor() { created.push(this); this.scene = { fbo: 'local' } }
+    beginScene(w, h) { this.size = [w, h] }
+    composite() { rendered.push('glass') }
+    dispose() { released++ }
+  }
+  const viewport = { innerWidth: 1920, innerHeight: 1080 }
+  const { load } = harness({
+    '../utils/glassCompositor': Compositor,
+    three: { WebGLRenderTarget: class {
+      setSize(w, h) { this.size = [w, h] }
+      dispose() { released++ }
+    } }
+  }, { window: viewport })
+  const bg = load('components/NewBgAlternative.vue').default
+  const canvas = { getBoundingClientRect: () => ({ width: 2400, height: 1350 }) }
+  const vm = {
+    ...bg.methods, glassCompositor: true, downscale: 4, $emit: name => events.push(name),
+    renderer: {
+      domElement: canvas, getContext: () => ({ bindVertexArray: noop }),
+      setSize(width, height) { Object.assign(canvas, { width, height }) },
+      setRenderTargetFramebuffer(target, fbo) { assert.equal(fbo, 'local') },
+      setRenderTarget: noop, resetState: noop, render: () => rendered.push('scene')
+    }
+  }
+  vm.drawScene()
+  assert.deepEqual(vm.compositor.size, [480, 270])
+  viewport.innerWidth = 1280
+  vm.drawScene()
+  assert.deepEqual(vm.sceneTarget.size, [320, 270])
+  assert.equal(created.length, 1)
+  assert.deepEqual(rendered, ['scene', 'glass', 'scene', 'glass'])
+  vm.compositor.beginScene = () => { throw new Error('no framebuffer') }
+  vm.drawScene()
+  assert.deepEqual(events, ['glass-failed'])
+  assert.equal(vm.compositor, null)
+  assert.equal(released, 2)
+  assert.equal(canvas.width, 320)
+  assert.equal(rendered.at(-1), 'scene')
+})

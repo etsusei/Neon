@@ -3,6 +3,7 @@
 </template>
 
 <script>
+import GlassCompositor from '../utils/glassCompositor';
 import * as THREE from 'three';
 import { markRaw } from 'vue';
 import { mapState } from 'vuex';
@@ -27,8 +28,9 @@ function colorFromHex(hex, fallback) {
 
 export default {
   name: 'NewBgAlternative',
-  emits: ['ready', 'palette-ready', 'suspended', 'render-failed'],
+  emits: ['ready', 'glass-failed', 'palette-ready', 'suspended', 'render-failed'],
   props: {
+    glassCompositor: Boolean,
     // Controls fade visibility while play/pause switches backgrounds.
     visible: {
       type: Boolean,
@@ -73,6 +75,8 @@ export default {
       scene: null,
       camera: null,
       renderer: null,
+      compositor: null,
+      sceneTarget: null,
       material: null,
       mesh: null,
       clock: null,
@@ -117,6 +121,10 @@ export default {
     ...mapState(['audioIntensity'])
   },
   watch: {
+    glassCompositor(enabled) {
+      if (!enabled) this.releaseCompositor();
+      this.onResize();
+    },
     // Tester mode: direct color props override cover-derived colors.
     colors: {
       handler(newColors) {
@@ -164,7 +172,8 @@ export default {
         try {
           this.initThree();
           this.applySettings();
-          this.animate();
+          if (!this.visible && !this.coverImage) this.pauseRendering();
+          else this.animate();
         } catch {
           this.pauseRendering();
           this.$emit('render-failed');
@@ -185,6 +194,7 @@ export default {
     window.removeEventListener('resize', this.onResize);
     this.cancelCover();
     this.pauseRendering();
+    this.releaseCompositor();
     if (this.mesh) {
       this.mesh.geometry.dispose();
     }
@@ -204,6 +214,11 @@ export default {
     onContextLost(e) {
       e.preventDefault();
       this.contextLost = true;
+      // 在 Three.js 重建内部缓存之前解绑旧几何和材质的销毁监听器。
+      // 恢复后的第一次 render 会用保留的 CPU 数据重新上传。
+      this.mesh?.geometry.dispose();
+      this.material?.dispose();
+      this.releaseCompositor();
       if (this.animationId != null) cancelAnimationFrame(this.animationId);
       this.animationId = null;
       this.$emit('suspended');
@@ -212,6 +227,48 @@ export default {
       this.contextLost = false;
       if (this.paletteReady) this.$emit('palette-ready');
       if (!this.isPaused) this.animate();
+    },
+    releaseCompositor() {
+      if (!this.contextLost) this.compositor?.dispose();
+      this.sceneTarget?.dispose();
+      this.sceneTarget = this.compositor = null;
+    },
+    drawScene() {
+      const renderer = this.renderer;
+      const canvas = renderer.domElement;
+      const rw = Math.max(1, Math.floor(window.innerWidth / this.downscale));
+      const rh = Math.max(1, Math.floor(window.innerHeight / this.downscale));
+      if (this.glassCompositor) {
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.round(rect.width), height = Math.round(rect.height);
+        if (!width || !height) return;
+        try {
+          if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
+          const gl = renderer.getContext();
+          if (!this.compositor) {
+            this.compositor = markRaw(new GlassCompositor(gl));
+            this.sceneTarget = markRaw(new THREE.WebGLRenderTarget(rw, rh, { depthBuffer: false }));
+          }
+          // Three.js 直接写入合成器已有的低分辨率纹理。没有跨画布拷贝或像素回读。
+          this.compositor.beginScene(rw, rh);
+          this.sceneTarget.setSize(rw, rh);
+          renderer.setRenderTargetFramebuffer(this.sceneTarget, this.compositor.scene.fbo);
+          renderer.setRenderTarget(this.sceneTarget);
+          renderer.render(this.scene, this.camera);
+          // 在同一上下文切换 Three.js 与原生 WebGL，不能覆盖 Three.js 的顶点数组。
+          renderer.resetState();
+          gl.bindVertexArray(null);
+          this.compositor.composite(canvas, 0, rect);
+          renderer.resetState();
+          return;
+        } catch {
+          renderer.resetState();
+          this.releaseCompositor();
+          this.$emit('glass-failed');
+        }
+      }
+      if (canvas.width !== rw || canvas.height !== rh) renderer.setSize(rw, rh, false);
+      renderer.render(this.scene, this.camera);
     },
     initThree() {
       this.scene = markRaw(new THREE.Scene());
@@ -224,11 +281,7 @@ export default {
         powerPreference: 'high-performance'
       }));
 
-      const rw = Math.floor(window.innerWidth / this.downscale);
-      const rh = Math.floor(window.innerHeight / this.downscale);
-      this.renderer.setSize(rw, rh, false);
-
-      // Render at low resolution, then stretch the canvas for a soft background.
+      // 背景用原来的 1/4 分辨率，开启玻璃合成时只把最后一层按显示尺寸输出。
       this.renderer.domElement.style.width = '100%';
       this.renderer.domElement.style.height = '100%';
 
@@ -458,7 +511,7 @@ export default {
       // Smoothly transition colors.
       this.updateColorTransition();
 
-      this.renderer.render(this.scene, this.camera);
+      this.drawScene();
     },
 
     // Lerp uniforms toward the target palette.
@@ -511,7 +564,7 @@ export default {
         this.uniforms[`uColor${i}`].value.copy(this.targetColors[`color${i}`]);
       }
       if (!this.contextLost && this.renderer && this.scene && this.camera) {
-        this.renderer.render(this.scene, this.camera);
+        this.drawScene();
       }
     },
 
@@ -541,15 +594,12 @@ export default {
 
     onResize() {
       if (!this.renderer) return;
-      const rw = Math.floor(window.innerWidth / this.downscale);
-      const rh = Math.floor(window.innerHeight / this.downscale);
-      this.renderer.setSize(rw, rh, false);
       this.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
 
       // setSize 会清空绘制缓冲，必须立即补画一帧（无论是否暂停），
       // 否则窗口拖动期间会露出黑底来回闪
       if (!this.contextLost && this.renderer && this.scene && this.camera) {
-        this.renderer.render(this.scene, this.camera);
+        this.drawScene();
       }
     }
   }

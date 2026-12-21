@@ -18,6 +18,8 @@
       ref="classicBackground"
       v-show="!isDarkMode || isPlayerExpanded"
       :visible="classicVisible"
+      :glass-compositor="glassCompositorOn"
+      @glass-failed="glassFailed = true"
       :cover-image="coverImage"
       @ready="applyBackgroundState"
       @palette-ready="classicReady = true"
@@ -89,10 +91,9 @@ export default {
     useClassic() {
       return this.bgStyle === 'classic' && !this.classicFailed;
     },
-    // 合成器模式：面板玻璃画进流动背景的画布。经典色块是 three.js，盖在上面时仍走 backdrop-filter，
-    // 此时流动背景也不能画面板，否则同一块面板会被折射两次
+    // 两个背景各自合成同一组玻璃面板，再通过原有的透明度动画切换。失败时一起退回 CSS。
     glassCompositorOn() {
-      return !this.glassFailed && isLiquidGlassSupported() && !this.useClassic;
+      return !this.glassFailed && isLiquidGlassSupported();
     },
     // 播放中或展开播放器、而且有封面：要显示封面颜色
     wantCover() {
@@ -185,7 +186,7 @@ export default {
         if (!flowNeeded) flow?.pauseRendering();
         if (!classicNeeded) classic?.pauseRendering();
       };
-      if (hidden) pauseRest();
+      if (hidden || (this.isDarkMode && !this.isPlayerExpanded)) pauseRest();
       else this.pauseTimer = setTimeout(pauseRest, 1000);
     }
   }
